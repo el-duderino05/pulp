@@ -59,7 +59,7 @@ export class Autosaver {
     this.clearTimer();
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      if (!this.inFlight) void this.attempt(); // an in-flight save reschedules itself
+      if (!this.inFlight && this.dirty) void this.attempt(); // an in-flight save reschedules itself
     }, ms);
   }
 
@@ -71,9 +71,9 @@ export class Autosaver {
 
   private async run(): Promise<boolean> {
     const n = this.edits;
-    this.o.onState('saving');
     try {
       const body = this.o.serialize();
+      this.o.onState('saving');
       await this.o.save(body);
     } catch (e) {
       if (!this.disposed) {
@@ -85,6 +85,7 @@ export class Autosaver {
     this.saved = n;
     if (this.disposed) return true;
     if (this.edits === n) {
+      this.clearTimer();
       this.o.onState('saved');
     } else {
       this.o.onState('unsaved');

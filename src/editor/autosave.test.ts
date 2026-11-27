@@ -142,6 +142,33 @@ describe('Autosaver', () => {
     expect(a.dirty).toBe(false);
   });
 
+  it('a timer armed during a save cannot fire after a clean flush', async () => {
+    let text = 'one';
+    const save = vi.fn((_b: string) => new Promise<void>((r) => setTimeout(r, 500)));
+    const { a, states } = make({ save, serialize: () => text });
+    a.edited();
+    await vi.advanceTimersByTimeAsync(2000);
+    text = 'two';
+    a.edited();
+    const p = a.flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toBe(true);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(states[states.length - 1]).toBe('saved');
+  });
+
+  it('serializer refusal goes straight to failed, without saving', async () => {
+    const { a, states } = make({
+      serialize: () => {
+        throw new Error('no');
+      },
+    });
+    a.edited();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(states).toEqual(['unsaved', 'failed']);
+  });
+
   it('dispose never saves', async () => {
     const { a, save } = make();
     a.edited();
