@@ -13,7 +13,10 @@ import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Text } from '@tiptap/extension-text';
 import { Underline } from '@tiptap/extension-underline';
+import { NodeSelection, Plugin } from '@tiptap/pm/state';
 import { UndoRedo } from '@tiptap/extensions';
+import { ReactNodeViewRenderer } from '@tiptap/react';
+import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
 const noRules = { addInputRules: () => [], addPasteRules: () => [] };
@@ -34,6 +37,15 @@ export const RawBlock = Node.create({
   addAttributes: () => ({ markdown: { default: '' } }),
   parseHTML: () => [{ tag: 'pre[data-raw-block]' }],
   renderHTML: ({ node }) => ['pre', { 'data-raw-block': '' }, node.attrs.markdown as string],
+  addNodeView: () => ReactNodeViewRenderer(RawBlockView),
+  // Typing over a selected protected block would replace it; refuse that.
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        handleTextInput: ({ state }) => state.selection instanceof NodeSelection && state.selection.node.type.name === 'rawBlock',
+      },
+    }),
+  ],
 });
 
 const PulpHeading = Heading.extend({

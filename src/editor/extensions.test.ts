@@ -3,8 +3,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { Editor, getSchema } from '@tiptap/core';
 import { Node as PMNode } from '@tiptap/pm/model';
-import { afterEach, describe, expect, it } from 'vitest';
-import { MARK_ORDER, parseBody, pulpSchema } from '../markdown';
+import { EditorContent } from '@tiptap/react';
+import { cleanup, render } from '@testing-library/react';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../i18n/en';
+import { MARK_ORDER, normalizeDoc, parseBody, pulpSchema, serializeBody } from '../markdown';
 import { pulpExtensions } from './extensions';
 
 const tiptapSchema = getSchema(pulpExtensions());
@@ -124,5 +128,68 @@ describe('keyboard', () => {
     type('#');
     type(' ');
     expect(e.getJSON().content?.[0]).toMatchObject({ type: 'paragraph', content: [{ text: '# ' }] });
+  });
+});
+
+describe('protected blocks', () => {
+  let editor: Editor | undefined;
+  afterEach(() => {
+    cleanup();
+    editor?.destroy();
+  });
+
+  const mount = (content: object) => {
+    editor = new Editor({ extensions: pulpExtensions(), content, enableInputRules: false, enablePasteRules: false });
+    // The raw block is a React node view, so it only renders inside EditorContent.
+    render(createElement(EditorContent, { editor }));
+    return editor;
+  };
+  const raw = (markdown: string) => ({ type: 'doc', content: [{ type: 'rawBlock', attrs: { markdown } }] });
+  const rawsOf = (doc: { content?: { type: string; attrs?: { markdown?: string } }[] }) =>
+    (doc.content ?? []).filter((n) => n.type === 'rawBlock').map((n) => n.attrs?.markdown as string);
+  const pre = (e: Editor) => e.view.dom.querySelector('pre');
+
+  it('raw block shows its text and the notice', async () => {
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |';
+    const e = mount(parseBody(table));
+    await vi.waitFor(() => expect(pre(e)).not.toBeNull());
+    expect(pre(e)?.textContent).toBe(table);
+    expect(e.view.dom.textContent).toContain(t('editor.raw'));
+  });
+
+  it('raw block survives an edit elsewhere', () => {
+    const foreign = parseBody(readFileSync('src/markdown/fixtures/foreign.md', 'utf8'));
+    const json = { ...foreign, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Intro' }] }, ...(foreign.content ?? [])] };
+    const before = rawsOf(json);
+    expect(before.length).toBeGreaterThan(0);
+    const e = mount(json);
+    let at = -1;
+    e.state.doc.descendants((n, pos) => {
+      if (at < 0 && n.type.name === 'paragraph') at = pos + 1;
+    });
+    expect(at).toBeGreaterThan(0);
+    e.commands.insertContentAt(at, 'EDIT ');
+    const out = serializeBody(normalizeDoc(e.getJSON() as never));
+    expect(out).toContain('EDIT ');
+    for (const m of before) expect(out).toContain(m);
+  });
+
+  it('raw block text is not editable', async () => {
+    const e = mount(raw('| a |\n|---|'));
+    await vi.waitFor(() => expect(pre(e)).not.toBeNull());
+    expect(e.view.dom.querySelector('[contenteditable="false"]')).not.toBeNull();
+    const text = pre(e)?.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(text, 2, text, 2);
+    const { from, to } = e.state.selection;
+    const handled = e.view.someProp('handleTextInput', (f) => f(e.view, from, to, 'x', () => e.view.state.tr));
+    if (!handled) e.view.dispatch(e.view.state.tr.insertText('x', from, to));
+    expect(rawsOf(e.getJSON())).toEqual(['| a |\n|---|']);
+  });
+
+  it('raw block HTML is shown literally', async () => {
+    const e = mount(raw('<script>x</script>'));
+    await vi.waitFor(() => expect(pre(e)).not.toBeNull());
+    expect(e.view.dom.querySelector('script')).toBeNull();
+    expect(pre(e)?.textContent).toBe('<script>x</script>');
   });
 });
