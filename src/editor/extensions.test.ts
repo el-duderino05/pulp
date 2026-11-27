@@ -1,5 +1,5 @@
-// @vitest-environment jsdom
 // SPDX-License-Identifier: MPL-2.0
+// @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs';
 import { Editor, getSchema } from '@tiptap/core';
 import { Node as PMNode } from '@tiptap/pm/model';
@@ -104,6 +104,13 @@ describe('keyboard', () => {
     expect(e.getJSON().content?.[0]).toMatchObject({ type: 'heading', attrs: { level: 2 } });
     press(e, { key: '0', ctrlKey: true });
     expect(e.getJSON().content?.[0]?.type).toBe('paragraph');
+  });
+
+  it('Ctrl+2 twice leaves a level-2 heading', () => {
+    const e = mount();
+    press(e, { key: '2', ctrlKey: true });
+    press(e, { key: '2', ctrlKey: true });
+    expect(e.getJSON().content?.[0]).toMatchObject({ type: 'heading', attrs: { level: 2 } });
   });
 
   it('typing "# " stays text', () => {

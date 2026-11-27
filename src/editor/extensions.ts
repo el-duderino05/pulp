@@ -42,7 +42,7 @@ const PulpHeading = Heading.extend({
   ...noRules,
   addKeyboardShortcuts() {
     return Object.fromEntries(
-      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => this.editor.commands.toggleHeading({ level })]),
+      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => this.editor.commands.setHeading({ level })]),
     );
   },
 }).configure({ levels: [1, 2, 3, 4, 5, 6] });
