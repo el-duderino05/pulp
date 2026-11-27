@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  closeProject, createDocument, createFolder, listProjectTrash, moveDocument, projectTree, readDocument,
-  renameNode, reorderNode, trashNode,
-  type DocumentView, type OpenedProject, type TreeNode,
+  closeProject, createDocument, createFolder, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
+  renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
+  type DocumentView, type OpenedProject, type SnapshotRow, type TreeNode,
 } from '../app/core';
 import { registerCommand, runCommand, setErrorSink } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
 import Editor, { type EditorHandle } from '../editor/Editor';
 import type { SaveState } from '../editor/autosave';
+import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
+import { SnapshotClock } from '../editor/snapshotClock';
 import { t } from '../i18n/en';
 import { TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
@@ -46,6 +48,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const busyRef = useRef(false);
   const editorRef = useRef<EditorHandle>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [listing, setListing] = useState<SnapshotRow[] | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
+  const clockRef = useRef<SnapshotClock | null>(null);
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -90,17 +97,50 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   // Every path that unmounts the editor goes through this, as late as possible.
   const leaveDocument = async () => (await editorRef.current?.flush()) ?? true;
 
+  // One clock per open document. The saved document stays safe if a snapshot fails, so errors only show.
+  useEffect(() => {
+    if (!openId) { clockRef.current = null; return; }
+    const clock: SnapshotClock = new SnapshotClock({
+      onDue: () => void (async () => {
+        try {
+          if (!(await leaveDocument())) return; // the save warning is already showing
+          await takeSnapshot(pid, openId, { kind: 'timer' });
+          clock.snapshotTaken();
+        } catch (e) {
+          setError(friendlyMessage(e));
+        }
+      })(),
+    });
+    clockRef.current = clock;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, pid]);
+
+  // Call after a successful flush, before leaving the open document. Never blocks leaving.
+  const closeSnapshot = useCallback(async () => {
+    const clock = clockRef.current;
+    const id = live.current.openId;
+    if (!id || !clock?.editedSinceSnapshot) return;
+    try {
+      await takeSnapshot(pid, id, { kind: 'close' });
+      clock.snapshotTaken();
+    } catch (e) {
+      setError(friendlyMessage(e));
+    }
+  }, [pid]);
+
   const open = useCallback(async (id: string) => {
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
     }
+    await closeSnapshot();
     const next = await readDocument(pid, id);
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
     setSaveError(null);
+    setInfo(null);
     setDoc(next);
     setOpenId(id);
-  }, [pid]);
+  }, [pid, closeSnapshot]);
 
   useEffect(() => {
     void act(async () => {
@@ -142,7 +182,21 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       const f = sel();
       return !!f && pred(f);
     };
+    const withDoc = (fn: (id: string) => Promise<void>) => () => act(async () => {
+      const id = live.current.openId;
+      if (!id || !(await leaveDocument())) return;
+      setInfo(null);
+      await fn(id);
+    });
     const offs = [
+      registerCommand({
+        id: 'snapshot.save', label: 'snapshot.save', shortcut: 'Ctrl+Shift+S', enabled: () => !!live.current.openId,
+        run: withDoc(async () => setNaming(true)),
+      }),
+      registerCommand({
+        id: 'snapshot.list', label: 'snapshot.list', enabled: () => !!live.current.openId,
+        run: withDoc(async (id) => setListing((await listSnapshots(pid, id)) ?? [])),
+      }),
       registerCommand({ id: 'project.newDocument', label: 'project.newDocument', run: create('doc') }),
       registerCommand({ id: 'project.newFolder', label: 'project.newFolder', run: create('folder') }),
       registerCommand({
@@ -171,6 +225,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
           editorRef.current?.lock(true);
           try {
+            await closeSnapshot();
             await closeProject(pid);
           } catch (e) {
             editorRef.current?.lock(false);
@@ -184,7 +239,40 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       offs.forEach((off) => off());
       offSink();
     };
-  }, [view, pid, act, refresh, onBack]);
+  }, [view, pid, act, refresh, onBack, closeSnapshot]);
+
+  const saveNamed = (name: string) => {
+    setNaming(false);
+    void act(async () => {
+      const id = live.current.openId;
+      if (!id || !(await leaveDocument())) return;
+      await takeSnapshot(pid, id, { kind: 'named', name });
+      clockRef.current?.snapshotTaken();
+      setInfo(t('snapshot.saved'));
+    });
+  };
+
+  // Flush, restore, re-read, then remount, so the old text can never be saved over the restored one.
+  const restore = (snapshot: string) => {
+    setListing(null);
+    void act(async () => {
+      const id = live.current.openId;
+      if (!id || !(await leaveDocument())) return;
+      editorRef.current?.lock(true);
+      try {
+        await restoreSnapshot(pid, id, snapshot);
+        const next = await readDocument(pid, id);
+        setDoc(next);
+        setRev((r) => r + 1);
+      } catch (e) {
+        editorRef.current?.lock(false);
+        throw e;
+      }
+      clockRef.current?.snapshotTaken();
+      setSaveError(null);
+      setInfo(t('snapshot.restored'));
+    });
+  };
 
   const select = (id: string) => setSelectedId(id);
   const onAction = (action: TreeAction, id: string) => {
@@ -246,13 +334,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <Notice report={opened.report} />
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
+        {info && <p role="status" className="note">{info}</p>}
         <div className="project-scroll">
           {doc && openId && (
-            <Editor key={openId} ref={editorRef} project={pid} id={openId} doc={doc}
-              onState={onSaveState} onEdited={noop} onWords={noop} />
+            <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
+              onState={onSaveState} onEdited={() => clockRef.current?.edited()} onWords={noop} />
           )}
         </div>
       </main>
+      {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
+      {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}
       {moving && current && (
         <MoveDialog folders={foldersOf(tree)} currentId={current.parent?.id ?? null} onPick={moveTo} onCancel={() => setMoving(null)} />
       )}

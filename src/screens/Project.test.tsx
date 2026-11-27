@@ -5,7 +5,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import Library from './Library';
-import { handleShortcut, registerCommand } from '../app/commands';
+import { handleShortcut, registerCommand, runCommand } from '../app/commands';
 import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
@@ -293,4 +293,92 @@ it('a rejected shortcut shows in the active screen banner and is gone after navi
   expect(await screen.findByRole('heading', { name: t('library.title') })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   off();
+});
+
+const ctrlShiftS = () => act(() => { handleShortcut({ key: 'S', ctrlKey: true, shiftKey: true } as KeyboardEvent); });
+
+it('named snapshot: Ctrl+Shift+S opens the dialog; blank is refused; Enter saves with the trimmed name', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  ctrlShiftS();
+  const input = await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+  expect((screen.getByRole('button', { name: t('snapshot.confirm') }) as HTMLButtonElement).disabled).toBe(true);
+  await user.type(input, '   {Enter}');
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
+  await user.type(input, '  Before the rewrite {Enter}');
+  await waitFor(() => expect(sent(calls, 'take_snapshot')).toHaveLength(1));
+  expect(sent(calls, 'take_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', kind: { kind: 'named', name: 'Before the rewrite' } });
+  expect((await screen.findByText(t('snapshot.saved')))).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('snapshot list shows names and kinds, newest first', async () => {
+  const rows = [
+    { id: 's2', takenAt: '2026-11-27T12:00:00Z', reason: 'named', name: 'Before the big rewrite' },
+    { id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null },
+  ];
+  const calls = mock({ list_snapshots: () => rows });
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await act(async () => { await runCommand('snapshot.list'); });
+  const items = await screen.findAllByRole('listitem');
+  expect(sent(calls, 'list_snapshots')[0].args).toEqual({ project: 'p1', id: 'd1' });
+  expect(items[0].textContent).toContain('Before the big rewrite');
+  expect(items[1].textContent).toContain(t('snapshot.timer'));
+});
+
+it('restore flushes first and the old text is not saved over it', async () => {
+  const calls = mock({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    read_document: (a) => ({ title: `Title ${a.id}`, body: calls.some((c) => c.cmd === 'restore_snapshot') ? 'Restored text' : `Body of ${a.id}` }),
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  expect(await screen.findByText(t('snapshot.restored'))).toBeTruthy();
+  expect(await screen.findByText('Restored text')).toBeTruthy();
+  const order = calls.map((c) => c.cmd).filter((c) => ['save_document', 'restore_snapshot', 'read_document'].includes(c));
+  const at = order.indexOf('restore_snapshot');
+  expect(order[at - 1]).toBe('save_document');
+  expect(order[at + 1]).toBe('read_document');
+  expect(order.slice(at + 1)).not.toContain('save_document');
+  expect(sent(calls, 'restore_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', snapshot: 's1' });
+  expect(screen.getByRole('textbox').textContent).toBe('Restored text');
+});
+
+it('close snapshot on switch only after edits', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 1'));
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(sent(calls, 'take_snapshot')).toHaveLength(1);
+  expect(sent(calls, 'take_snapshot')[0].args).toEqual({ project: 'p1', id: 'd2', kind: { kind: 'close' } });
+  const order = calls.map((c) => c.cmd);
+  expect(order.indexOf('save_document')).toBeLessThan(order.indexOf('take_snapshot'));
+});
+
+it('close snapshot on Back, before the project closes; a failed snapshot does not trap the user', async () => {
+  const calls = mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  const order = calls.map((c) => c.cmd);
+  expect(order.indexOf('take_snapshot')).toBeGreaterThan(order.indexOf('save_document'));
+  expect(order.indexOf('take_snapshot')).toBeLessThan(order.indexOf('close_project'));
 });
