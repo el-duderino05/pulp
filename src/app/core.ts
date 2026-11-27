@@ -99,3 +99,18 @@ export const deleteTrashEntry = (project: string, entry: string) =>
 export const emptyProjectTrash = (project: string) => invoke<number>('empty_project_trash', { project });
 export const readDocument = (project: string, id: string) => invoke<DocumentView>('read_document', { project, id });
 
+
+export type SnapshotRow = {
+  id: string;
+  takenAt: string;
+  reason: 'timer' | 'close' | 'named' | 'operation';
+  name: string | null;
+};
+export type SnapshotKind = { kind: 'timer' } | { kind: 'close' } | { kind: 'named'; name: string };
+export const saveDocument = (project: string, id: string, body: string) =>
+  invoke<void>('save_document', { project, id, body });
+export const takeSnapshot = (project: string, id: string, kind: SnapshotKind) =>
+  invoke<string>('take_snapshot', { project, id, kind });
+export const listSnapshots = (project: string, id: string) => invoke<SnapshotRow[]>('list_snapshots', { project, id });
+export const restoreSnapshot = (project: string, id: string, snapshot: string) =>
+  invoke<void>('restore_snapshot', { project, id, snapshot });

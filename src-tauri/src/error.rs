@@ -75,6 +75,7 @@ impl From<ProjectError> for AppError {
             ProjectError::Version(_) => ErrorCode::TooNew,
             ProjectError::Storage(s) => cause_code(s),
             ProjectError::Exists(_) => ErrorCode::Exists,
+            ProjectError::NotFound(_) => ErrorCode::NotFound,
             _ => ErrorCode::Other,
         };
         AppError {
