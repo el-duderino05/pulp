@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MPL-2.0
+import type { Editor as TiptapEditor } from '@tiptap/core';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { saveDocument, type DocumentView } from '../app/core';
+import { normalizeDoc, parseBody, serializeBody } from '../markdown';
+import { Autosaver, type SaveState } from './autosave';
+import { pulpExtensions } from './extensions';
+
+export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean };
+
+type Props = {
+  project: string;
+  id: string;
+  doc: DocumentView;
+  onState: (s: SaveState, error?: unknown) => void;
+  onEdited: () => void;
+  onWords: (n: number) => void; // wired in a later task
+  onReady?: (e: TiptapEditor) => void;
+};
+
+const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
+
+// One editor per document: the parent keys this component by document id.
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onReady }, ref) {
+  const saver = useRef<Autosaver | null>(null);
+  const cb = useRef({ onState, onEdited });
+  cb.current = { onState, onEdited };
+
+  const editor = useEditor({
+    extensions: pulpExtensions(),
+    content: parseBody(doc.body),
+    enableInputRules: false,
+    enablePasteRules: false,
+    editorProps: { attributes: attributes(doc.title) },
+    // Only a real edit counts; loading the content emits no update.
+    onUpdate: ({ transaction }) => {
+      if (!transaction.docChanged) return;
+      saver.current?.edited();
+      cb.current.onEdited();
+    },
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    const s = new Autosaver({
+      save: (body) => saveDocument(project, id, body),
+      serialize: () => serializeBody(normalizeDoc(editor.getJSON() as never)),
+      onState: (st, e) => cb.current.onState(st, e),
+    });
+    saver.current = s;
+    onReady?.(editor);
+    return () => {
+      s.dispose();
+      saver.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, project, id]);
+
+  useEffect(() => {
+    editor?.setOptions({ editorProps: { attributes: attributes(doc.title) } });
+  }, [editor, doc.title]);
+
+  useImperativeHandle(ref, () => ({
+    flush: async () => (await saver.current?.flush()) ?? true,
+    focus: () => { editor?.commands.focus(); },
+    dirty: () => saver.current?.dirty ?? false,
+  }), [editor]);
+
+  return (
+    <article>
+      <h1>{doc.title}</h1>
+      <EditorContent editor={editor} className="editor-body" />
+    </article>
+  );
+});
+
+export default Editor;

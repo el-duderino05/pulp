@@ -8,12 +8,16 @@ import {
 import { registerCommand, runCommand, setErrorSink } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
+import Editor, { type EditorHandle } from '../editor/Editor';
+import type { SaveState } from '../editor/autosave';
 import { t } from '../i18n/en';
 import { TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import ProjectTrash from './ProjectTrash';
+
+const noop = () => {};
 
 type Found = { node: TreeNode; parent: TreeNode | null; siblings: TreeNode[]; index: number };
 function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = null): Found | null {
@@ -40,6 +44,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const editorRef = useRef<EditorHandle>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -75,7 +81,20 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setTrashCount(((await listProjectTrash(pid)) ?? []).length);
   }, [pid]);
 
+  const onSaveState = useCallback((s: SaveState, e?: unknown) => {
+    if (s === 'failed') setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) }));
+    else if (s === 'saved') setSaveError(null);
+  }, []);
+
+  // False when the pending save failed: the open document stays so its text is never lost.
+  const flushed = async () => (await editorRef.current?.flush()) ?? true;
+
   const open = useCallback(async (id: string) => {
+    if (!(await flushed())) {
+      setSelectedId(live.current.openId);
+      return;
+    }
+    setSaveError(null);
     setDoc(await readDocument(pid, id));
     setOpenId(id);
   }, [pid]);
@@ -144,6 +163,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
+          if (!(await flushed())) return;
           await closeProject(pid);
           onBack();
         }),
@@ -189,7 +209,6 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     return <ProjectTrash project={pid} name={opened.name} onBack={() => { setView('project'); void act(refresh); }} />;
   }
 
-  const paragraphs = doc ? doc.body.split(/\n\s*\n/).filter((x) => x.trim()) : [];
   const current = find(tree, moving);
   return (
     <div className="project">
@@ -215,16 +234,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       <main className="project-main">
         <Notice report={opened.report} />
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+        {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
         <div className="project-scroll">
-          <article>
-            <p className="eyebrow">{t('project.preview')}</p>
-            {doc && (
-              <>
-                <h1>{doc.title}</h1>
-                {paragraphs.map((para, i) => <p key={i} className="doc-text">{para}</p>)}
-              </>
-            )}
-          </article>
+          {doc && openId && (
+            <Editor key={openId} ref={editorRef} project={pid} id={openId} doc={doc}
+              onState={onSaveState} onEdited={noop} onWords={noop} />
+          )}
         </div>
       </main>
       {moving && current && (

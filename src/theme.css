@@ -138,3 +138,6 @@ input {
 .raw-block { margin: 16px 0; padding: 12px 16px; border: 1px dashed var(--input-border); border-radius: 8px; background: var(--panel); }
 .raw-block-label { margin: 0 0 8px; font-family: var(--font-ui); font-size: 13px; line-height: 1.5; color: #3d3a35; }
 .raw-block-text { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+
+.editor-body .ProseMirror { outline: none; font-family: var(--font-doc); font-size: 18px; line-height: 1.7; caret-color: #2F5D62; min-height: 40vh; }
+.editor-body .ProseMirror p { margin: 0 0 18px; }

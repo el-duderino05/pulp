@@ -42,9 +42,8 @@ it('opens on first document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(screen.getByText('Body of d1')).toBeTruthy();
+  expect(within(screen.getByRole('textbox')).getByText('Body of d1')).toBeTruthy();
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByText(t('project.preview'))).toBeTruthy();
 });
 
 it('rename keeps the typed title', async () => {
@@ -66,7 +65,7 @@ it('blank rename restores the old title', async () => {
   await user.keyboard('{F2}{Backspace}{Enter}');
   expect(sent(calls, 'rename_node')).toHaveLength(0);
   expect(await screen.findByRole('treeitem', { name: 'Chapter 2' })).toBeTruthy();
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
 });
 
 it('move up is disabled for the first item; reorder sends index-1', async () => {
@@ -137,7 +136,7 @@ it('missing items have no menu and ignore rename and trash keys', async () => {
   expect(screen.queryByRole('menu')).toBeNull();
   m.focus();
   await user.keyboard('{F2}{Delete}{Backspace}');
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
   expect(sent(calls, 'trash_node')).toEqual([]);
 });
 
@@ -177,9 +176,9 @@ it('no notice when the report is empty', async () => {
 it('body text is shown as text', async () => {
   mock({ read_document: () => ({ title: 'T', body: '<b>x</b>\n\nSecond paragraph' }) });
   const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
-  expect(await screen.findByText('<b>x</b>')).toBeTruthy();
-  expect(container.querySelector('article b')).toBeNull();
-  expect(container.querySelectorAll('article p').length).toBe(3); // label + 2 paragraphs
+  expect(await screen.findByText('<b>x</b>')).toBeTruthy(); // literal text
+  expect(container.querySelector('[role="textbox"] b')).toBeNull();
+  expect(container.querySelectorAll('[role="textbox"] p').length).toBe(2);
 });
 
 it('keyboard: arrows move selection, Enter opens, Shift+F10 opens the menu', async () => {
@@ -211,7 +210,7 @@ it('+ Document goes in the parent folder, titled Untitled, and opens rename', as
   await user.click(screen.getByRole('button', { name: '+ Document' }));
   await waitFor(() => expect(sent(calls, 'create_document')).toHaveLength(1));
   expect(sent(calls, 'create_document')[0].args).toEqual({ project: 'p1', folder: 'f2', title: 'Untitled' });
-  expect(await screen.findByRole('textbox')).toBeTruthy();
+  expect(await within(screen.getByRole('tree')).findByRole('textbox')).toBeTruthy();
 });
 
 it('shows storage line, trash count, and Library link closes the project', async () => {
@@ -250,7 +249,7 @@ it('+ Document under a collapsed folder opens rename on the new item', async () 
   await user.click(item('Part Two')); // collapses it
   expect(screen.queryByRole('treeitem', { name: 'Scene' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '+ Document' }));
-  const input = await screen.findByRole('textbox');
+  const input = await within(screen.getByRole('tree')).findByRole('textbox');
   expect(document.activeElement).toBe(input);
 });
 
