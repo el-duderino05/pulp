@@ -182,3 +182,20 @@ it('Back to Library stays put when the save fails', async () => {
   expect(sent(calls, 'close_project')).toEqual([]);
   expect(screen.getByRole('textbox').textContent).toContain('x');
 });
+
+it('the editor is read-only while the project closes, and editable again if closing fails', async () => {
+  let fail!: () => void;
+  const gate = new Promise<void>((_, rej) => { fail = () => rej({ code: 'Locked' }); });
+  mock({ close_project: () => gate });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await user.click(box);
+  await user.click(screen.getByRole('button', { name: '‹ Library' }));
+  await waitFor(() => expect(box.getAttribute('contenteditable')).toBe('false'));
+  await user.keyboard('z');
+  expect(box.textContent).not.toContain('z');
+  fail();
+  await waitFor(() => expect(box.getAttribute('contenteditable')).toBe('true'));
+  await screen.findByRole('alert');
+});

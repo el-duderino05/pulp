@@ -168,7 +168,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
           if (!(await leaveDocument())) return;
-          await closeProject(pid);
+          // Read-only from here, so nothing typed during the close is dropped by the unmount.
+          editorRef.current?.lock(true);
+          try {
+            await closeProject(pid);
+          } catch (e) {
+            editorRef.current?.lock(false);
+            throw e;
+          }
           onBack();
         }),
       }),

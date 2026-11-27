@@ -7,7 +7,7 @@ import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 
-export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean };
+export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
 
 type Props = {
   project: string;
@@ -65,6 +65,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     flush: async () => (await saver.current?.flush()) ?? true,
     focus: () => { editor?.commands.focus(); },
     dirty: () => saver.current?.dirty ?? false,
+    lock: (locked) => { editor?.setEditable(!locked); },
   }), [editor]);
 
   return (
