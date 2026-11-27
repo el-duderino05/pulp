@@ -87,15 +87,18 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, []);
 
   // False when the pending save failed: the open document stays so its text is never lost.
-  const flushed = async () => (await editorRef.current?.flush()) ?? true;
+  // Every path that unmounts the editor goes through this, as late as possible.
+  const leaveDocument = async () => (await editorRef.current?.flush()) ?? true;
 
   const open = useCallback(async (id: string) => {
-    if (!(await flushed())) {
+    if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
     }
+    const next = await readDocument(pid, id);
+    if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
     setSaveError(null);
-    setDoc(await readDocument(pid, id));
+    setDoc(next);
     setOpenId(id);
   }, [pid]);
 
@@ -155,15 +158,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'project.trash', label: 'command.trash', enabled: can(() => true),
         run: withSel(async (f) => {
+          if (!(await leaveDocument())) return;
           await trashNode(pid, f.node.id);
           await refresh();
         }),
       }),
-      registerCommand({ id: 'project.showTrash', label: 'library.trash', run: () => setView('trash') }),
+      registerCommand({ id: 'project.showTrash', label: 'library.trash', run: () => act(async () => { if (await leaveDocument()) setView('trash'); }) }),
       registerCommand({
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
-          if (!(await flushed())) return;
+          if (!(await leaveDocument())) return;
           await closeProject(pid);
           onBack();
         }),

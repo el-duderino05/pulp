@@ -109,3 +109,76 @@ it('body markup is never HTML', async () => {
   expect(box.textContent).toContain('<b>x</b>');
   expect(container.querySelector('[role="textbox"] b')).toBeNull();
 });
+
+it('opening Trash saves pending edits first', async () => {
+  const calls = mock({ list_project_trash: () => [] });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: /^Trash/ }));
+  await waitFor(() => expect(sent(calls, 'save_document')).toHaveLength(1));
+  expect(sent(calls, 'save_document')[0].args.body).toContain('x');
+});
+
+it('opening Trash stays on the document when the save fails', async () => {
+  mock({ save_document: () => { throw { code: 'DiskFull' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: /^Trash/ }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('textbox').textContent).toContain('x');
+});
+
+it('an edit typed while the next document is loading is still saved', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  const calls = mock({
+    read_document: async (a) => {
+      if (a.id === 'd2') await gate;
+      return { title: `Title ${a.id}`, body: `Body of ${a.id}` };
+    },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.click(screen.getByRole('treeitem', { name: 'Chapter 2' }));
+  await waitFor(() => expect(sent(calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+  await user.click(screen.getByRole('textbox'));
+  await user.keyboard('y');
+  release();
+  await screen.findByText('Body of d2');
+  const saves = sent(calls, 'save_document');
+  expect(saves).toHaveLength(1);
+  expect(saves[0].args.id).toBe('d1');
+  expect(saves[0].args.body).toContain('y');
+});
+
+it('Back to Library saves pending edits first', async () => {
+  const order: string[] = [];
+  const onBack = vi.fn(() => order.push('back'));
+  mock({ save_document: () => { order.push('save'); }, close_project: () => { order.push('close'); } });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: '‹ Library' }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  expect(order).toEqual(['save', 'close', 'back']);
+});
+
+it('Back to Library stays put when the save fails', async () => {
+  const onBack = vi.fn();
+  const calls = mock({ save_document: () => { throw { code: 'DiskFull' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: '‹ Library' }));
+  await screen.findByRole('alert');
+  expect(onBack).not.toHaveBeenCalled();
+  expect(sent(calls, 'close_project')).toEqual([]);
+  expect(screen.getByRole('textbox').textContent).toContain('x');
+});
