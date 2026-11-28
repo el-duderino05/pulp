@@ -105,6 +105,8 @@ export const en = {
   'project.inside': ' · inside {sync}',
   'project.missing': 'Missing item',
   'project.missingWhy': 'Its file is missing',
+  'project.notShowing': "This document isn't showing right now. Your text is saved.",
+  'project.showAgain': 'Show it again',
   'project.renameLabel': 'New name for {title}',
   'move.title': 'Move to folder',
   'notice.details': 'Details',

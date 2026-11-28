@@ -437,6 +437,12 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
         {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
+          {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped
+            <p className="note">
+              {t('project.notShowing')}{' '}
+              <button type="button" className="btn" onClick={() => void act(() => open(openId))}>{t('project.showAgain')}</button>
+            </p>
+          )}
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}

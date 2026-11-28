@@ -24,7 +24,9 @@ vi.mock('@tauri-apps/api/window', () => ({
   }),
 }));
 
-afterEach(() => { cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
+// writeTenMinutes swaps these; restoring them here too means a failing or copied test can never leak them.
+const realAsyncWrapper = getConfig().asyncWrapper;
+afterEach(() => { vi.useRealTimers(); configure({ asyncWrapper: realAsyncWrapper }); cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
 
 const doc = (id: string, title: string): TreeNode => ({ id, title, kind: 'document', children: [] });
 const baseTree = (): TreeNode[] => [
@@ -718,6 +720,41 @@ it('coming back from the Trash shows the saved text, and the next save keeps it'
   const last = sent(calls, 'save_document').slice(-1)[0].args.body as string;
   expect(last).toContain('Q');
   expect(last).toContain('XYZ');
+});
+
+it('when the document cannot be read again after the Trash, a button shows it again', async () => {
+  let failNext = false;
+  mock({
+    read_document: (a) => {
+      if (failNext) { failNext = false; throw { code: 'Locked', detail: '' }; }
+      return { title: `Title ${a.id}`, body: 'Hello' };
+    },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  await act(async () => { await runCommand('project.showTrash'); });
+  failNext = true;
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await user.click(await screen.findByRole('button', { name: t('project.showAgain') }));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('Hello'));
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
+});
+
+it('a document that is gone after the Trash leaves an empty pane with nothing to show again', async () => {
+  let tree = baseTree();
+  mock({}, () => tree);
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  await act(async () => { await runCommand('project.showTrash'); });
+  tree = [{ ...baseTree()[0], children: baseTree()[0].children.filter((c) => c.id !== 'd1') }, baseTree()[1]];
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'Chapter 1' })).toBeNull());
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
 });
 
 it('two close requests during one failing save are blocked; a later one quits', async () => {
