@@ -12,6 +12,7 @@ import Editor, { type EditorHandle } from '../editor/Editor';
 import type { SaveState } from '../editor/autosave';
 import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
+import { wordsLabel } from '../editor/words';
 import { t } from '../i18n/en';
 import { TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
@@ -19,7 +20,9 @@ import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import ProjectTrash from './ProjectTrash';
 
-const noop = () => {};
+const STATUS: Record<SaveState, 'editor.saved' | 'editor.saving' | 'editor.unsaved'> = {
+  saved: 'editor.saved', saving: 'editor.saving', unsaved: 'editor.unsaved', failed: 'editor.unsaved',
+};
 
 type Found = { node: TreeNode; parent: TreeNode | null; siblings: TreeNode[]; index: number };
 function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = null): Found | null {
@@ -51,6 +54,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [naming, setNaming] = useState(false);
   const [listing, setListing] = useState<SnapshotRow[] | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [mode, setMode] = useState<'write' | 'revise'>('revise'); // not persisted: a project always opens in Revise
+  const [words, setWords] = useState(0);
+  const [saveState, setSaveState] = useState<SaveState>('saved');
+  const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
   // Commands read the latest state through this, so they can be registered once per view.
@@ -89,6 +96,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, [pid]);
 
   const onSaveState = useCallback((s: SaveState, e?: unknown) => {
+    setSaveState(s);
     if (s === 'failed') setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) }));
     else if (s === 'saved') setSaveError(null);
   }, []);
@@ -141,6 +149,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const next = await readDocument(pid, id);
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
     setSaveError(null);
+    setSaveState('saved');
     setInfo(null);
     backSnapshotFailed.current = false;
     setDoc(next);
@@ -149,6 +158,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, [pid, closeSnapshot]);
 
   useEffect(() => {
+    setMode('revise');
     void act(async () => {
       if (opened.firstDocument) await open(opened.firstDocument);
       setTrashCount(((await listProjectTrash(pid)) ?? []).length);
@@ -195,6 +205,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       await fn(id);
     });
     const offs = [
+      registerCommand({
+        id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
+        run: () => {
+          refocus.current = !!document.activeElement?.closest('.editor-body'); // never steal focus
+          setMode((m) => (m === 'write' ? 'revise' : 'write'));
+        },
+      }),
       registerCommand({
         id: 'snapshot.save', label: 'snapshot.save', shortcut: 'Ctrl+Shift+S', enabled: () => !!live.current.openId,
         run: withDoc(async () => setNaming(true)),
@@ -251,6 +268,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     };
   }, [view, pid, act, refresh, onBack, closeSnapshot]);
 
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    editorRef.current?.focus();
+  }, [mode]);
+
   const saveNamed = (name: string) => {
     setNaming(false);
     void act(async () => {
@@ -281,6 +304,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setRev((r) => r + 1);
       clockRef.current?.snapshotTaken();
       setSaveError(null);
+      setSaveState('saved');
       setInfo(t('snapshot.restored'));
     });
   };
@@ -320,9 +344,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }
 
   const current = find(tree, moving);
+  const write = mode === 'write';
+  const status = t(STATUS[saveState]);
   return (
-    <div className="project">
-      <nav aria-label={t('project.nav')} className="project-nav">
+    <div className={write ? 'project project-write' : 'project'}>
+      {!write && <nav aria-label={t('project.nav')} className="project-nav">
         <div className="project-head">
           <button type="button" className="back" onClick={() => run('nav.library')}>{t('project.back')}</button>
           <span className="project-name">{opened.name}</span>
@@ -340,18 +366,44 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           </button>
           <span className="note">{t('project.saved', { path: opened.path })}{opened.sync && t('project.inside', { sync: opened.sync })}</span>
         </div>
-      </nav>
+      </nav>}
       <main className="project-main">
-        <Notice report={opened.report} />
+        {write && (
+          <div className="write-bar">
+            <span>{doc?.title}</span>
+            <span aria-hidden="true">·</span>
+            <span>{wordsLabel(words)}</span>
+            <span aria-hidden="true">·</span>
+            <span role="status">{status}</span>
+            <button type="button" className="back" onClick={() => setMode('revise')}>{t('editor.toRevise')}</button>
+          </div>
+        )}
+        {!write && (
+          <div className="toolbar">
+            <div role="group" aria-label={t('editor.mode')} className="mode-group">
+              <button type="button" aria-pressed={false} title={t('editor.toWrite')} onClick={() => setMode('write')}>{t('editor.write')}</button>
+              <button type="button" aria-pressed={true} onClick={() => setMode('revise')}>{t('editor.revise')}</button>
+            </div>
+            <button type="button" className="btn-tool" disabled={!openId} onClick={() => run('snapshot.save')}>{t('snapshot.save')}</button>
+            <button type="button" className="btn-tool" disabled={!openId} onClick={() => run('snapshot.list')}>{t('snapshot.list')}</button>
+          </div>
+        )}
+        <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
-        {info && <p role="status" className="note">{info}</p>}
+        {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
-              onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={noop} />
+              onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords} />
           )}
         </div>
+        {!write && (
+          <div className="project-footer">
+            <span>{wordsLabel(words)}</span>
+            <span role="status">{status}</span>
+          </div>
+        )}
       </main>
       {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}

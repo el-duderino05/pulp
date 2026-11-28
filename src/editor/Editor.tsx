@@ -6,6 +6,7 @@ import { saveDocument, type DocumentView } from '../app/core';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
+import { countWords } from './words';
 
 export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
 
@@ -15,17 +16,18 @@ type Props = {
   doc: DocumentView;
   onState: (s: SaveState, error?: unknown) => void;
   onEdited: () => void;
-  onWords: (n: number) => void; // wired in a later task
+  onWords: (n: number) => void; // debounced, at most every 500 ms
   onReady?: (e: TiptapEditor) => void;
 };
 
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onReady }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady }, ref) {
   const saver = useRef<Autosaver | null>(null);
-  const cb = useRef({ onState, onEdited });
-  cb.current = { onState, onEdited };
+  const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cb = useRef({ onState, onEdited, onWords });
+  cb.current = { onState, onEdited, onWords };
 
   const editor = useEditor({
     extensions: pulpExtensions(),
@@ -34,10 +36,12 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     enablePasteRules: false,
     editorProps: { attributes: attributes(doc.title) },
     // Only a real edit counts; loading the content emits no update.
-    onUpdate: ({ transaction }) => {
+    onUpdate: ({ editor: ed, transaction }) => {
       if (!transaction.docChanged) return;
       saver.current?.edited();
       cb.current.onEdited();
+      clearTimeout(wordTimer.current);
+      wordTimer.current = setTimeout(() => cb.current.onWords(countWords(ed.getJSON() as never)), 500);
     },
   });
 
@@ -50,7 +54,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     });
     saver.current = s;
     onReady?.(editor);
+    cb.current.onWords(countWords(editor.getJSON() as never)); // once on open
     return () => {
+      clearTimeout(wordTimer.current);
       s.dispose();
       saver.current = null;
     };

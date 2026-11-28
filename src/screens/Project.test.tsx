@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -155,7 +155,7 @@ it('notice shows the report counts and details', async () => {
   const report = { ...noReport, found: ['Loose.md'], recreated: ['Notes', 'Extra'] };
   const user = userEvent.setup();
   render(<Project opened={opened({ report })} onBack={vi.fn()} />);
-  const notice = await screen.findByRole('status');
+  const notice = (await screen.findByText(/found 1 document/)).closest('.notice') as HTMLElement;
   expect(notice.textContent).toContain(t('report.found', { n: 1 }));
   expect(notice.textContent).toContain(t('report.recreated', { list: 'Notes, Extra' }));
   expect(notice.textContent).not.toContain('lost their file');
@@ -163,14 +163,14 @@ it('notice shows the report counts and details', async () => {
   await user.click(within(notice).getByRole('button', { name: 'Details' }));
   expect(screen.getByText('Loose.md')).toBeTruthy();
   await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(document.querySelector('.notice')).toBeNull();
 });
 
 it('no notice when the report is empty', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await screen.findByRole('heading', { name: 'Title d1' });
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(document.querySelector('.notice')).toBeNull();
 });
 
 it('body text is shown as text', async () => {
@@ -437,4 +437,133 @@ it('restore: if the re-read fails the stale editor stays locked, nothing is save
   await user.click(item('Chapter 1'));
   await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('Restored text'));
   expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+});
+
+const ctrlE = () => act(() => { handleShortcut({ key: 'e', ctrlKey: true } as KeyboardEvent); });
+
+it('Revise is the default: tree, toolbar with the mode group, and one status in the footer', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.getByRole('tree')).toBeTruthy();
+  const group = screen.getByRole('group', { name: t('editor.mode') });
+  expect(within(group).getByRole('button', { name: t('editor.revise') }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: t('snapshot.save') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('snapshot.list') })).toBeTruthy();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe(t('editor.saved'));
+});
+
+it('mode buttons expose aria-pressed and switch the mode', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const group = () => screen.getByRole('group', { name: t('editor.mode') });
+  const btn = (n: string) => within(group()).getByRole('button', { name: n });
+  expect(btn(t('editor.write')).getAttribute('aria-pressed')).toBe('false');
+  await user.click(btn(t('editor.write')));
+  expect(screen.queryByRole('group', { name: t('editor.mode') })).toBeNull(); // Write has no toolbar
+  await user.click(screen.getByRole('button', { name: t('editor.toRevise') }));
+  expect(btn(t('editor.revise')).getAttribute('aria-pressed')).toBe('true');
+  expect(btn(t('editor.write')).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('Write hides the tree; Revise shows it', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  ctrlE();
+  expect(screen.queryByRole('tree')).toBeNull();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('snapshot.save') })).toBeNull();
+  const bar = screen.getByRole('status').parentElement as HTMLElement;
+  expect(bar.textContent).toContain('Title d1');
+  expect(bar.textContent).toContain(t('editor.words', { n: 3 }));
+  expect(bar.textContent).toContain(t('editor.saved'));
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: t('editor.toRevise') }));
+  expect(screen.getByRole('tree')).toBeTruthy();
+  expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 3 }));
+});
+
+it('Ctrl+E switches mode and keeps the cursor and text', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await user.click(box);
+  await user.keyboard('abc');
+  const sel = () => window.getSelection();
+  const before = { text: box.textContent, anchor: sel()?.anchorOffset, node: sel()?.anchorNode };
+  ctrlE();
+  expect(screen.getByRole('textbox')).toBe(box);
+  expect(box.textContent).toBe(before.text);
+  expect(sel()?.anchorNode).toBe(before.node);
+  expect(sel()?.anchorOffset).toBe(before.anchor);
+  expect(document.activeElement).toBe(box); // focus stays where it was
+  ctrlE();
+  expect(screen.getByRole('textbox')).toBe(box);
+  expect(box.textContent).toBe(before.text);
+});
+
+it("Ctrl+E doesn't pull focus into the editor when it wasn't there", async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  item('Chapter 1').focus();
+  ctrlE();
+  expect(document.activeElement).not.toBe(screen.getByRole('textbox'));
+});
+
+it('the mode goes back to Revise when a project opens again', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  ctrlE();
+  expect(screen.queryByRole('tree')).toBeNull();
+  unmount();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  expect(screen.getByRole('tree')).toBeTruthy();
+});
+
+it('the word count follows the text after a pause', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('Hi there all ');
+  await waitFor(() => expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 6 })));
+});
+
+it('save failure shows the banner and Not saved yet; success clears it', async () => {
+  let fails = 1;
+  const calls = mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  // Testing Library's async wrapper waits on a real timer, which fake timers would freeze.
+  const { asyncWrapper } = getConfig();
+  configure({ asyncWrapper: (cb) => cb() });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const user = userEvent.setup({ delay: null });
+  try {
+    await user.click(box);
+    await user.keyboard('x');
+    await act(async () => {});
+    expect(box.textContent).toContain('x');
+    expect(screen.getByRole('status').textContent).toBe(t('editor.unsaved'));
+    await act(async () => { vi.advanceTimersByTime(2100); });
+    expect(sent(calls, 'save_document')).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toContain(t('editor.saveFailed', { reason: t('error.Locked') }));
+    expect(screen.getByRole('status').textContent).toBe(t('editor.unsaved'));
+    await act(async () => { vi.advanceTimersByTime(5100); });
+    expect(sent(calls, 'save_document')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(t('editor.saved'));
+  } finally {
+    vi.useRealTimers();
+    configure({ asyncWrapper });
+  }
 });
