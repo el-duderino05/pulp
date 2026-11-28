@@ -3,6 +3,7 @@ import { act, cleanup, configure, getConfig, render, screen, waitFor, within } f
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import Library from './Library';
 import { handleShortcut, registerCommand, runCommand } from '../app/commands';
@@ -10,7 +11,20 @@ import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
 
-afterEach(() => { cleanup(); clearMocks(); });
+type CloseEvent = { preventDefault(): void };
+const win = vi.hoisted(() => ({
+  handler: null as null | ((e: CloseEvent) => Promise<void>),
+  destroy: vi.fn(async () => {}),
+  unlisten: vi.fn(),
+}));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: async (h: (e: CloseEvent) => Promise<void>) => { win.handler = h; return win.unlisten; },
+    destroy: win.destroy,
+  }),
+}));
+
+afterEach(() => { cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
 
 const doc = (id: string, title: string): TreeNode => ({ id, title, kind: 'document', children: [] });
 const baseTree = (): TreeNode[] => [
@@ -566,4 +580,120 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
     vi.useRealTimers();
     configure({ asyncWrapper });
   }
+});
+
+it('new project focuses the editor', async () => {
+  mock();
+  render(<Project opened={opened()} fresh onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
+});
+
+it('existing project does not steal focus', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await act(async () => {});
+  expect(box.contains(document.activeElement)).toBe(false);
+});
+
+it('switch with a failing save keeps the editor', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
+  expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
+  expect(screen.getByRole('textbox').textContent).toContain('x');
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
+  expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
+});
+
+it('back flushes, snapshots, then closes', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  const wanted = ['save_document', 'take_snapshot', 'close_project'];
+  expect(calls.map((c) => c.cmd).filter((c) => wanted.includes(c))).toEqual(wanted);
+  expect(sent(calls, 'take_snapshot')[0].args.kind).toEqual({ kind: 'close' });
+});
+
+const closeWindow = async () => {
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  const preventDefault = vi.fn();
+  await act(async () => { await win.handler!({ preventDefault }); });
+  return preventDefault;
+};
+
+it('close with a failing save is blocked once', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  expect((await closeWindow())).toHaveBeenCalled();
+  expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
+  expect(win.destroy).not.toHaveBeenCalled();
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(sent(calls, 'close_project')).toEqual([]);
+});
+
+it('close after a good save destroys the window after the snapshot', async () => {
+  const order: string[] = [];
+  const calls = mock({ take_snapshot: () => { order.push('snapshot'); return 's1'; } });
+  win.destroy.mockImplementation(async () => { order.push('destroy'); });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  expect(await closeWindow()).toHaveBeenCalled();
+  expect(order).toEqual(['snapshot', 'destroy']);
+  expect(calls.map((c) => c.cmd).indexOf('save_document')).toBeLessThan(calls.map((c) => c.cmd).indexOf('take_snapshot'));
+  expect(sent(calls, 'take_snapshot')[0].args.kind).toEqual({ kind: 'close' });
+  expect(sent(calls, 'close_project')).toEqual([]);
+});
+
+it('close still quits when the close snapshot fails', async () => {
+  mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+it('a good save after a blocked close re-arms the warning', async () => {
+  let fails = 1;
+  mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await closeWindow(); // blocked: the save failed
+  expect(win.destroy).not.toHaveBeenCalled();
+  await user.keyboard('y');
+  await closeWindow(); // the save works now, so this one saves and quits
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+it('the close handler is removed when the project unmounts', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  unmount();
+  await waitFor(() => expect(win.unlisten).toHaveBeenCalledTimes(1));
+});
+
+it('capability allows destroy', () => {
+  const caps = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+  expect(caps.permissions).toContain('core:window:allow-destroy');
 });

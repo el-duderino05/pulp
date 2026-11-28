@@ -9,6 +9,9 @@ import type { OpenedProject, TreeNode } from '../app/core';
 import { normalizeDoc, serializeBody } from '../markdown';
 import Editor from './Editor';
 
+// Project listens for window close; there is no window here.
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, destroy: async () => {} }) }));
+
 afterEach(() => { cleanup(); clearMocks(); vi.useRealTimers(); });
 
 type Call = { cmd: string; args: any };

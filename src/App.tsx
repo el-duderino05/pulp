@@ -11,7 +11,7 @@ import Project from "./screens/Project";
 export default function App() {
   const [s, setS] = useState<Startup | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [project, setProject] = useState<OpenedProject | null>(null);
+  const [project, setProject] = useState<{ opened: OpenedProject; fresh: boolean } | null>(null);
   const done = (library: LibraryInfo) => setS({ state: "ready", library });
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function App() {
     case "libraryMissing":
       return <LocateLibrary path={s.path} onDone={done} />;
     case "ready":
-      return project ? <Project opened={project} onBack={() => setProject(null)} /> : <Library info={s.library} onOpen={setProject} />;
+      return project ? <Project opened={project.opened} fresh={project.fresh} onBack={() => setProject(null)} /> : <Library info={s.library} onOpen={(opened, fresh = false) => setProject({ opened, fresh })} />;
     case "failed":
       return <LocateLibrary path="" message={friendlyMessage(s.error)} onDone={done} />;
   }

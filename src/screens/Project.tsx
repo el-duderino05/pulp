@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   closeProject, createDocument, createFolder, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
@@ -36,7 +37,7 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
   return null;
 }
 
-export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
+export default function Project({ opened, onBack, fresh = false }: { opened: OpenedProject; onBack: () => void; fresh?: boolean }) {
   const pid = opened.id;
   const [tree, setTree] = useState(opened.tree);
   const [selectedId, setSelectedId] = useState<string | null>(opened.firstDocument);
@@ -60,6 +61,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
+  const focusNew = useRef(fresh); // a new project puts the cursor in its first document, once
+  const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -98,7 +101,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const onSaveState = useCallback((s: SaveState, e?: unknown) => {
     setSaveState(s);
     if (s === 'failed') setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) }));
-    else if (s === 'saved') setSaveError(null);
+    else if (s === 'saved') { setSaveError(null); quitAnyway.current = false; }
   }, []);
 
   // False when the pending save failed: the open document stays so its text is never lost.
@@ -138,6 +141,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       return false;
     }
   }, [pid]);
+  const closeSnapshotRef = useRef(closeSnapshot);
+  closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
   const open = useCallback(async (id: string) => {
@@ -268,6 +273,35 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     };
   }, [view, pid, act, refresh, onBack, closeSnapshot]);
 
+  // One handler for the life of the screen; it reaches the editor and clock through refs.
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void getCurrentWindow().onCloseRequested(async (event) => {
+      event.preventDefault();
+      let saved = false;
+      try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
+      if (!saved) {
+        if (!quitAnyway.current) {
+          quitAnyway.current = true;
+          setError(t('editor.closeBlocked'));
+          return;
+        }
+      } else {
+        quitAnyway.current = false;
+        editorRef.current?.lock(true);
+        await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
+      }
+      try {
+        await getCurrentWindow().destroy();
+      } catch (e) {
+        editorRef.current?.lock(false);
+        setError(friendlyMessage(e));
+      }
+    }).then((u) => { if (gone) u(); else off = u; });
+    return () => { gone = true; off?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
@@ -395,7 +429,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div className="project-scroll">
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
-              onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords} />
+              onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
+              onReady={focusNew.current ? (ed) => { focusNew.current = false; ed.commands.focus('end'); } : undefined} />
           )}
         </div>
         {!write && (
