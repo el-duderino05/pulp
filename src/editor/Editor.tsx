@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MPL-2.0
+import type { Editor as TiptapEditor } from '@tiptap/core';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { saveDocument, type DocumentView } from '../app/core';
+import { normalizeDoc, parseBody, serializeBody } from '../markdown';
+import { Autosaver, type SaveState } from './autosave';
+import { pulpExtensions } from './extensions';
+import { countWords } from './words';
+
+export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
+
+type Props = {
+  project: string;
+  id: string;
+  doc: DocumentView;
+  onState: (s: SaveState, error?: unknown) => void;
+  onEdited: () => void;
+  onWords: (n: number) => void; // debounced, at most every 500 ms
+  onReady?: (e: TiptapEditor) => void;
+};
+
+const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
+
+// One editor per document: the parent keys this component by document id.
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady }, ref) {
+  const saver = useRef<Autosaver | null>(null);
+  const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cb = useRef({ onState, onEdited, onWords });
+  cb.current = { onState, onEdited, onWords };
+
+  const editor = useEditor({
+    extensions: pulpExtensions(),
+    content: parseBody(doc.body),
+    enableInputRules: false,
+    enablePasteRules: false,
+    editorProps: { attributes: attributes(doc.title) },
+    // Only a real edit counts; loading the content emits no update.
+    onUpdate: ({ editor: ed, transaction }) => {
+      if (!transaction.docChanged) return;
+      saver.current?.edited();
+      cb.current.onEdited();
+      clearTimeout(wordTimer.current);
+      wordTimer.current = setTimeout(() => cb.current.onWords(countWords(ed.getJSON() as never)), 500);
+    },
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    const s = new Autosaver({
+      save: (body) => saveDocument(project, id, body),
+      serialize: () => serializeBody(normalizeDoc(editor.getJSON() as never)),
+      onState: (st, e) => cb.current.onState(st, e),
+    });
+    saver.current = s;
+    onReady?.(editor);
+    cb.current.onWords(countWords(editor.getJSON() as never)); // once on open
+    return () => {
+      clearTimeout(wordTimer.current);
+      s.dispose();
+      saver.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, project, id]);
+
+  useEffect(() => {
+    editor?.setOptions({ editorProps: { attributes: attributes(doc.title) } });
+  }, [editor, doc.title]);
+
+  useImperativeHandle(ref, () => ({
+    flush: async () => (await saver.current?.flush()) ?? true,
+    focus: () => { editor?.commands.focus(); },
+    dirty: () => saver.current?.dirty ?? false,
+    lock: (locked) => { editor?.setEditable(!locked); },
+  }), [editor]);
+
+  return (
+    <article>
+      <h1>{doc.title}</h1>
+      <EditorContent editor={editor} className="editor-body" />
+    </article>
+  );
+});
+
+export default Editor;

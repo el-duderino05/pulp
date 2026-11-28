@@ -52,6 +52,10 @@ pub fn run() {
             project_cmds::delete_trash_entry,
             project_cmds::empty_project_trash,
             project_cmds::read_document,
+            project_cmds::save_document,
+            project_cmds::take_snapshot,
+            project_cmds::list_snapshots,
+            project_cmds::restore_snapshot,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

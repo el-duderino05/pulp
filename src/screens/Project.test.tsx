@@ -1,16 +1,32 @@
 // SPDX-License-Identifier: MPL-2.0
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import Library from './Library';
-import { handleShortcut, registerCommand } from '../app/commands';
+import { handleShortcut, registerCommand, runCommand } from '../app/commands';
 import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
 
-afterEach(() => { cleanup(); clearMocks(); });
+type CloseEvent = { preventDefault(): void };
+const win = vi.hoisted(() => ({
+  handler: null as null | ((e: CloseEvent) => Promise<void>),
+  destroy: vi.fn(async () => {}),
+  unlisten: vi.fn(),
+}));
+vi.mock('@tauri-apps/api/window', () => ({
+  getCurrentWindow: () => ({
+    onCloseRequested: async (h: (e: CloseEvent) => Promise<void>) => { win.handler = h; return win.unlisten; },
+    destroy: win.destroy,
+  }),
+}));
+
+// writeTenMinutes swaps these; restoring them here too means a failing or copied test can never leak them.
+const realAsyncWrapper = getConfig().asyncWrapper;
+afterEach(() => { vi.useRealTimers(); configure({ asyncWrapper: realAsyncWrapper }); cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
 
 const doc = (id: string, title: string): TreeNode => ({ id, title, kind: 'document', children: [] });
 const baseTree = (): TreeNode[] => [
@@ -42,9 +58,8 @@ it('opens on first document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(screen.getByText('Body of d1')).toBeTruthy();
+  expect(within(screen.getByRole('textbox')).getByText('Body of d1')).toBeTruthy();
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
-  expect(screen.getByText(t('project.preview'))).toBeTruthy();
 });
 
 it('rename keeps the typed title', async () => {
@@ -66,7 +81,7 @@ it('blank rename restores the old title', async () => {
   await user.keyboard('{F2}{Backspace}{Enter}');
   expect(sent(calls, 'rename_node')).toHaveLength(0);
   expect(await screen.findByRole('treeitem', { name: 'Chapter 2' })).toBeTruthy();
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
 });
 
 it('move up is disabled for the first item; reorder sends index-1', async () => {
@@ -137,7 +152,7 @@ it('missing items have no menu and ignore rename and trash keys', async () => {
   expect(screen.queryByRole('menu')).toBeNull();
   m.focus();
   await user.keyboard('{F2}{Delete}{Backspace}');
-  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(within(screen.getByRole('tree')).queryByRole('textbox')).toBeNull();
   expect(sent(calls, 'trash_node')).toEqual([]);
 });
 
@@ -156,7 +171,7 @@ it('notice shows the report counts and details', async () => {
   const report = { ...noReport, found: ['Loose.md'], recreated: ['Notes', 'Extra'] };
   const user = userEvent.setup();
   render(<Project opened={opened({ report })} onBack={vi.fn()} />);
-  const notice = await screen.findByRole('status');
+  const notice = (await screen.findByText(/found 1 document/)).closest('.notice') as HTMLElement;
   expect(notice.textContent).toContain(t('report.found', { n: 1 }));
   expect(notice.textContent).toContain(t('report.recreated', { list: 'Notes, Extra' }));
   expect(notice.textContent).not.toContain('lost their file');
@@ -164,22 +179,22 @@ it('notice shows the report counts and details', async () => {
   await user.click(within(notice).getByRole('button', { name: 'Details' }));
   expect(screen.getByText('Loose.md')).toBeTruthy();
   await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(document.querySelector('.notice')).toBeNull();
 });
 
 it('no notice when the report is empty', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await screen.findByRole('heading', { name: 'Title d1' });
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(document.querySelector('.notice')).toBeNull();
 });
 
 it('body text is shown as text', async () => {
   mock({ read_document: () => ({ title: 'T', body: '<b>x</b>\n\nSecond paragraph' }) });
   const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
-  expect(await screen.findByText('<b>x</b>')).toBeTruthy();
-  expect(container.querySelector('article b')).toBeNull();
-  expect(container.querySelectorAll('article p').length).toBe(3); // label + 2 paragraphs
+  expect(await screen.findByText('<b>x</b>')).toBeTruthy(); // literal text
+  expect(container.querySelector('[role="textbox"] b')).toBeNull();
+  expect(container.querySelectorAll('[role="textbox"] p').length).toBe(2);
 });
 
 it('keyboard: arrows move selection, Enter opens, Shift+F10 opens the menu', async () => {
@@ -211,7 +226,7 @@ it('+ Document goes in the parent folder, titled Untitled, and opens rename', as
   await user.click(screen.getByRole('button', { name: '+ Document' }));
   await waitFor(() => expect(sent(calls, 'create_document')).toHaveLength(1));
   expect(sent(calls, 'create_document')[0].args).toEqual({ project: 'p1', folder: 'f2', title: 'Untitled' });
-  expect(await screen.findByRole('textbox')).toBeTruthy();
+  expect(await within(screen.getByRole('tree')).findByRole('textbox')).toBeTruthy();
 });
 
 it('shows storage line, trash count, and Library link closes the project', async () => {
@@ -250,7 +265,7 @@ it('+ Document under a collapsed folder opens rename on the new item', async () 
   await user.click(item('Part Two')); // collapses it
   expect(screen.queryByRole('treeitem', { name: 'Scene' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '+ Document' }));
-  const input = await screen.findByRole('textbox');
+  const input = await within(screen.getByRole('tree')).findByRole('textbox');
   expect(document.activeElement).toBe(input);
 });
 
@@ -294,4 +309,507 @@ it('a rejected shortcut shows in the active screen banner and is gone after navi
   expect(await screen.findByRole('heading', { name: t('library.title') })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
   off();
+});
+
+const ctrlShiftS = () => act(() => { handleShortcut({ key: 'S', ctrlKey: true, shiftKey: true } as KeyboardEvent); });
+
+it('named snapshot: Ctrl+Shift+S opens the dialog; blank is refused; Enter saves with the trimmed name', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  ctrlShiftS();
+  const input = await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+  expect((screen.getByRole('button', { name: t('snapshot.confirm') }) as HTMLButtonElement).disabled).toBe(true);
+  await user.type(input, '   {Enter}');
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
+  await user.type(input, '  Before the rewrite {Enter}');
+  await waitFor(() => expect(sent(calls, 'take_snapshot')).toHaveLength(1));
+  expect(sent(calls, 'take_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', kind: { kind: 'named', name: 'Before the rewrite' } });
+  expect((await screen.findByText(t('snapshot.saved')))).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('snapshot list shows names and kinds, newest first', async () => {
+  const rows = [
+    { id: 's2', takenAt: '2026-11-27T12:00:00Z', reason: 'named', name: 'Before the big rewrite' },
+    { id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null },
+  ];
+  const calls = mock({ list_snapshots: () => rows });
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await act(async () => { await runCommand('snapshot.list'); });
+  const items = await screen.findAllByRole('listitem');
+  expect(sent(calls, 'list_snapshots')[0].args).toEqual({ project: 'p1', id: 'd1' });
+  expect(items[0].textContent).toContain('Before the big rewrite');
+  expect(items[1].textContent).toContain(t('snapshot.timer'));
+});
+
+it('restore flushes first and the old text is not saved over it', async () => {
+  const calls = mock({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    read_document: (a) => ({ title: `Title ${a.id}`, body: calls.some((c) => c.cmd === 'restore_snapshot') ? 'Restored text' : `Body of ${a.id}` }),
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  expect(await screen.findByText(t('snapshot.restored'))).toBeTruthy();
+  expect(await screen.findByText('Restored text')).toBeTruthy();
+  const order = calls.map((c) => c.cmd).filter((c) => ['save_document', 'restore_snapshot', 'read_document'].includes(c));
+  const at = order.indexOf('restore_snapshot');
+  expect(order[at - 1]).toBe('save_document');
+  expect(order[at + 1]).toBe('read_document');
+  expect(order.slice(at + 1)).not.toContain('save_document');
+  expect(sent(calls, 'restore_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', snapshot: 's1' });
+  expect(screen.getByRole('textbox').textContent).toBe('Restored text');
+});
+
+it('close snapshot on switch only after edits', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 1'));
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(sent(calls, 'take_snapshot')).toHaveLength(1);
+  expect(sent(calls, 'take_snapshot')[0].args).toEqual({ project: 'p1', id: 'd2', kind: { kind: 'close' } });
+  const order = calls.map((c) => c.cmd);
+  expect(order.indexOf('save_document')).toBeLessThan(order.indexOf('take_snapshot'));
+});
+
+it('close snapshot on Back is taken after the save and before the project closes', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  const order = calls.map((c) => c.cmd);
+  expect(order.indexOf('take_snapshot')).toBeGreaterThan(order.indexOf('save_document'));
+  expect(order.indexOf('take_snapshot')).toBeLessThan(order.indexOf('close_project'));
+});
+
+it('Back: a failed close snapshot stays on the project with the error and an editable editor; a second Back goes ahead', async () => {
+  const calls = mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
+  expect(onBack).not.toHaveBeenCalled();
+  expect(sent(calls, 'close_project')).toEqual([]);
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  expect(sent(calls, 'take_snapshot')).toHaveLength(1);
+});
+
+it('a failed close snapshot on a document switch shows the error and still switches', async () => {
+  mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain(t('error.DiskFull'));
+});
+
+it('restore: if the re-read fails the stale editor stays locked, nothing is saved over, and reopening reloads it', async () => {
+  let recovered = false;
+  const calls = mock({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    read_document: (a) => {
+      if (!recovered && calls.some((c) => c.cmd === 'restore_snapshot')) throw { code: 'DiskFull', detail: '' };
+      return { title: `Title ${a.id}`, body: recovered ? 'Restored text' : `Body of ${a.id}` };
+    },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('false');
+  await user.keyboard('y');
+  await new Promise((r) => setTimeout(r, 50));
+  const order = calls.map((c) => c.cmd);
+  expect(order.slice(order.indexOf('restore_snapshot') + 1)).not.toContain('save_document');
+  recovered = true;
+  await user.click(item('Chapter 2'));
+  await user.click(item('Chapter 1'));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('Restored text'));
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+});
+
+const ctrlE = () => act(() => { handleShortcut({ key: 'e', ctrlKey: true } as KeyboardEvent); });
+
+it('Revise is the default: tree, toolbar with the mode group, and one status in the footer', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.getByRole('tree')).toBeTruthy();
+  const group = screen.getByRole('group', { name: t('editor.mode') });
+  expect(within(group).getByRole('button', { name: t('editor.revise') }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: t('snapshot.save') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('snapshot.list') })).toBeTruthy();
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  expect(screen.getByRole('status').textContent).toBe(t('editor.saved'));
+});
+
+it('mode buttons expose aria-pressed and switch the mode', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const group = () => screen.getByRole('group', { name: t('editor.mode') });
+  const btn = (n: string) => within(group()).getByRole('button', { name: n });
+  expect(btn(t('editor.write')).getAttribute('aria-pressed')).toBe('false');
+  await user.click(btn(t('editor.write')));
+  expect(screen.queryByRole('group', { name: t('editor.mode') })).toBeNull(); // Write has no toolbar
+  await user.click(screen.getByRole('button', { name: t('editor.toRevise') }));
+  expect(btn(t('editor.revise')).getAttribute('aria-pressed')).toBe('true');
+  expect(btn(t('editor.write')).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('Write hides the tree; Revise shows it', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  ctrlE();
+  expect(screen.queryByRole('tree')).toBeNull();
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('snapshot.save') })).toBeNull();
+  const bar = screen.getByRole('status').parentElement as HTMLElement;
+  expect(bar.textContent).toContain('Title d1');
+  expect(bar.textContent).toContain(t('editor.words', { n: 3 }));
+  expect(bar.textContent).toContain(t('editor.saved'));
+  expect(screen.getAllByRole('status')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: t('editor.toRevise') }));
+  expect(screen.getByRole('tree')).toBeTruthy();
+  expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 3 }));
+});
+
+it('Ctrl+E switches mode and keeps the cursor and text', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await user.click(box);
+  await user.keyboard('abc');
+  const sel = () => window.getSelection();
+  const before = { text: box.textContent, anchor: sel()?.anchorOffset, node: sel()?.anchorNode };
+  ctrlE();
+  expect(screen.getByRole('textbox')).toBe(box);
+  expect(box.textContent).toBe(before.text);
+  expect(sel()?.anchorNode).toBe(before.node);
+  expect(sel()?.anchorOffset).toBe(before.anchor);
+  expect(document.activeElement).toBe(box); // focus stays where it was
+  ctrlE();
+  expect(screen.getByRole('textbox')).toBe(box);
+  expect(box.textContent).toBe(before.text);
+});
+
+it("Ctrl+E doesn't pull focus into the editor when it wasn't there", async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  item('Chapter 1').focus();
+  ctrlE();
+  expect(document.activeElement).not.toBe(screen.getByRole('textbox'));
+});
+
+it('the mode goes back to Revise when a project opens again', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  ctrlE();
+  expect(screen.queryByRole('tree')).toBeNull();
+  unmount();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  expect(screen.getByRole('tree')).toBeTruthy();
+});
+
+it('the word count follows the text after a pause', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('Hi there all ');
+  await waitFor(() => expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 6 })));
+});
+
+it('save failure shows the banner and Not saved yet; success clears it', async () => {
+  let fails = 1;
+  const calls = mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  // Testing Library's async wrapper waits on a real timer, which fake timers would freeze.
+  const { asyncWrapper } = getConfig();
+  configure({ asyncWrapper: (cb) => cb() });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const user = userEvent.setup({ delay: null });
+  try {
+    await user.click(box);
+    await user.keyboard('x');
+    await act(async () => {});
+    expect(box.textContent).toContain('x');
+    expect(screen.getByRole('status').textContent).toBe(t('editor.unsaved'));
+    await act(async () => { vi.advanceTimersByTime(2100); });
+    expect(sent(calls, 'save_document')).toHaveLength(1);
+    expect(screen.getByRole('alert').textContent).toContain(t('editor.saveFailed', { reason: t('error.Locked') }));
+    expect(screen.getByRole('status').textContent).toBe(t('editor.unsaved'));
+    await act(async () => { vi.advanceTimersByTime(5100); });
+    expect(sent(calls, 'save_document')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe(t('editor.saved'));
+  } finally {
+    vi.useRealTimers();
+    configure({ asyncWrapper });
+  }
+});
+
+it('new project focuses the editor', async () => {
+  mock();
+  render(<Project opened={opened()} fresh onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
+});
+
+it('existing project does not steal focus', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await act(async () => {});
+  expect(box.contains(document.activeElement)).toBe(false);
+});
+
+it('switch with a failing save keeps the editor', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
+  expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
+  expect(screen.getByRole('textbox').textContent).toContain('x');
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
+  expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
+});
+
+it('back flushes, snapshots, then closes', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  const wanted = ['save_document', 'take_snapshot', 'close_project'];
+  expect(calls.map((c) => c.cmd).filter((c) => wanted.includes(c))).toEqual(wanted);
+  expect(sent(calls, 'take_snapshot')[0].args.kind).toEqual({ kind: 'close' });
+});
+
+const closeWindow = async () => {
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  const preventDefault = vi.fn();
+  await act(async () => { await win.handler!({ preventDefault }); });
+  return preventDefault;
+};
+
+it('close with a failing save is blocked once', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  expect((await closeWindow())).toHaveBeenCalled();
+  expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
+  expect(win.destroy).not.toHaveBeenCalled();
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(sent(calls, 'close_project')).toEqual([]);
+});
+
+it('close after a good save destroys the window after the snapshot', async () => {
+  const order: string[] = [];
+  const calls = mock({ take_snapshot: () => { order.push('snapshot'); return 's1'; } });
+  win.destroy.mockImplementation(async () => { order.push('destroy'); });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  expect(await closeWindow()).toHaveBeenCalled();
+  expect(order).toEqual(['snapshot', 'destroy']);
+  expect(calls.map((c) => c.cmd).indexOf('save_document')).toBeLessThan(calls.map((c) => c.cmd).indexOf('take_snapshot'));
+  expect(sent(calls, 'take_snapshot')[0].args.kind).toEqual({ kind: 'close' });
+  expect(sent(calls, 'close_project')).toEqual([]);
+});
+
+it('close still quits when the close snapshot fails', async () => {
+  mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+it('a good save after a blocked close re-arms the warning', async () => {
+  let fails = 1;
+  mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await closeWindow(); // blocked: the save failed
+  expect(win.destroy).not.toHaveBeenCalled();
+  await user.keyboard('y');
+  await closeWindow(); // the save works now, so this one saves and quits
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+it('the close handler is removed when the project unmounts', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  unmount();
+  await waitFor(() => expect(win.unlisten).toHaveBeenCalledTimes(1));
+});
+
+it('capability allows destroy', () => {
+  const caps = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
+  expect(caps.permissions).toContain('core:window:allow-destroy');
+});
+
+it('coming back from the Trash shows the saved text, and the next save keeps it', async () => {
+  let disk = 'Hello';
+  const calls = mock({
+    read_document: (a) => ({ title: `Title ${a.id}`, body: disk }),
+    save_document: (a) => { disk = a.body; return null; },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('XYZ');
+  await act(async () => { await runCommand('project.showTrash'); });
+  expect(disk).toContain('XYZ');
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('XYZ'));
+  await user.click(screen.getByRole('textbox'));
+  await user.keyboard('Q');
+  await act(async () => { await runCommand('project.showTrash'); }); // flushes the save
+  const last = sent(calls, 'save_document').slice(-1)[0].args.body as string;
+  expect(last).toContain('Q');
+  expect(last).toContain('XYZ');
+});
+
+it('when the document cannot be read again after the Trash, a button shows it again', async () => {
+  let failNext = false;
+  mock({
+    read_document: (a) => {
+      if (failNext) { failNext = false; throw { code: 'Locked', detail: '' }; }
+      return { title: `Title ${a.id}`, body: 'Hello' };
+    },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  await act(async () => { await runCommand('project.showTrash'); });
+  failNext = true;
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await user.click(await screen.findByRole('button', { name: t('project.showAgain') }));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('Hello'));
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
+});
+
+it('a document that is gone after the Trash leaves an empty pane with nothing to show again', async () => {
+  let tree = baseTree();
+  mock({}, () => tree);
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('textbox');
+  await act(async () => { await runCommand('project.showTrash'); });
+  tree = [{ ...baseTree()[0], children: baseTree()[0].children.filter((c) => c.id !== 'd1') }, baseTree()[1]];
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await waitFor(() => expect(screen.queryByRole('treeitem', { name: 'Chapter 1' })).toBeNull());
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
+});
+
+it('two close requests during one failing save are blocked; a later one quits', async () => {
+  mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  const preventDefault = vi.fn();
+  await act(async () => { await Promise.all([win.handler!({ preventDefault }), win.handler!({ preventDefault })]); });
+  expect(preventDefault).toHaveBeenCalledTimes(2);
+  expect(win.destroy).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+// Ten edits a minute apart make ten minutes of active writing.
+// The clock reads Date.now when it is made, so the fake clock starts before render (and keeps pace with real time until then).
+async function writeTenMinutes(calls: { cmd: string; args: any }[]) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+  const { asyncWrapper } = getConfig();
+  try {
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    const box = await screen.findByRole('textbox');
+    configure({ asyncWrapper: (cb) => cb() });
+    const user = userEvent.setup({ delay: null });
+    await user.click(box);
+    for (const c of 'abcdefghij') {
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await user.keyboard(c);
+    }
+    for (let i = 0; i < 5; i++) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  } finally {
+    vi.useRealTimers();
+    configure({ asyncWrapper });
+  }
+  return calls;
+}
+
+it('after ten minutes of writing, the text is saved and then an automatic snapshot is taken', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  await writeTenMinutes(calls);
+  const snaps = sent(calls, 'take_snapshot');
+  expect(snaps).toHaveLength(1);
+  expect(snaps[0].args).toEqual({ project: 'p1', id: 'd1', kind: { kind: 'timer' } });
+  const at = calls.findIndex((c) => c.cmd === 'take_snapshot');
+  const before = calls.slice(0, at).filter((c) => c.cmd === 'save_document').slice(-1)[0];
+  expect(before?.args.body).toContain('j'); // the last edit was saved before the snapshot
+});
+
+it('no automatic snapshot is taken when the save fails', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; }, take_snapshot: () => 's1' });
+  await writeTenMinutes(calls);
+  expect(sent(calls, 'save_document').length).toBeGreaterThan(0);
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
 });

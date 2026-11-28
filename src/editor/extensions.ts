@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MPL-2.0
+import { Mark, Node, type Extensions } from '@tiptap/core';
+import { Blockquote } from '@tiptap/extension-blockquote';
+import { Bold } from '@tiptap/extension-bold';
+import { Document } from '@tiptap/extension-document';
+import { HardBreak } from '@tiptap/extension-hard-break';
+import { Heading } from '@tiptap/extension-heading';
+import { Italic } from '@tiptap/extension-italic';
+import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
+import { Paragraph } from '@tiptap/extension-paragraph';
+import { Strike } from '@tiptap/extension-strike';
+import { Subscript } from '@tiptap/extension-subscript';
+import { Superscript } from '@tiptap/extension-superscript';
+import { Text } from '@tiptap/extension-text';
+import { Underline } from '@tiptap/extension-underline';
+import { NodeSelection, Plugin } from '@tiptap/pm/state';
+import { UndoRedo } from '@tiptap/extensions';
+import { ReactNodeViewRenderer } from '@tiptap/react';
+import { RawBlockView } from './RawBlockView';
+
+// Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
+const noRules = { addInputRules: () => [], addPasteRules: () => [] };
+const noShortcuts = { ...noRules, addKeyboardShortcuts: () => ({}) };
+
+export const SmallCaps = Mark.create({
+  name: 'smallCaps',
+  parseHTML: () => [{ tag: 'span[data-small-caps]' }],
+  renderHTML: () => ['span', { 'data-small-caps': '', style: 'font-variant: small-caps' }, 0],
+});
+
+export const RawBlock = Node.create({
+  name: 'rawBlock',
+  group: 'block',
+  atom: true,
+  selectable: true,
+  draggable: false,
+  addAttributes: () => ({ markdown: { default: '' } }),
+  parseHTML: () => [{ tag: 'pre[data-raw-block]' }],
+  renderHTML: ({ node }) => ['pre', { 'data-raw-block': '' }, node.attrs.markdown as string],
+  addNodeView: () => ReactNodeViewRenderer(RawBlockView),
+  // Typing over a selected protected block would replace it; refuse that.
+  addProseMirrorPlugins: () => [
+    new Plugin({
+      props: {
+        handleTextInput: ({ state }) => state.selection instanceof NodeSelection && state.selection.node.type.name === 'rawBlock',
+      },
+    }),
+  ],
+});
+
+const PulpHeading = Heading.extend({
+  content: 'text*',
+  marks: '_',
+  ...noRules,
+  addKeyboardShortcuts() {
+    return Object.fromEntries(
+      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => this.editor.commands.setHeading({ level })]),
+    );
+  },
+}).configure({ levels: [1, 2, 3, 4, 5, 6] });
+
+const PulpParagraph = Paragraph.extend({
+  ...noRules,
+  addKeyboardShortcuts() {
+    return { 'Mod-0': () => this.editor.commands.setParagraph() };
+  },
+});
+
+// Order here is the mark rank order and must equal MARK_ORDER.
+export function pulpExtensions(): Extensions {
+  return [
+    Document,
+    PulpParagraph,
+    Text,
+    PulpHeading,
+    Blockquote.extend({ content: 'paragraph+', ...noShortcuts }),
+    BulletList.extend({ group: 'block', ...noShortcuts, addProseMirrorPlugins: () => [] }),
+    OrderedList.extend({
+      group: 'block',
+      ...noShortcuts,
+      addProseMirrorPlugins: () => [],
+      addAttributes: () => ({ start: { default: 1 } }),
+    }),
+    // ListItem keeps its Enter / Tab / Shift-Tab handling.
+    ListItem.extend({ content: 'paragraph (paragraph | bulletList | orderedList)*', ...noRules }),
+    HardBreak.extend(noRules),
+    RawBlock,
+    Bold.extend(noRules),
+    Italic.extend(noRules),
+    Strike.extend({ excludes: 'subscript strike', ...noShortcuts }),
+    Underline.extend(noRules),
+    SmallCaps,
+    Subscript.extend({ excludes: 'superscript strike subscript', ...noShortcuts }),
+    Superscript.extend({ excludes: 'subscript superscript', ...noShortcuts }),
+    UndoRedo,
+  ];
+}

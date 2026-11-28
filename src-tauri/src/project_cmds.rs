@@ -3,12 +3,13 @@ use crate::error::{AppError, ErrorCode};
 use crate::state::{AppState, run, update_device, with_project};
 use crate::sync::sync_service;
 use pulp_core::header::{DocKind, parse_markdown_item};
+use pulp_core::history::{HistoryTarget, SnapshotReason};
 use pulp_core::id::Id;
 use pulp_core::manifest::Node;
 use pulp_core::project::{MANIFEST_FILE, Project, ReconcileReport};
 use pulp_core::storage::{FsStorage, RelPath, Storage};
 use pulp_core::tree::{NodeKind, TreeNode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
@@ -137,7 +138,9 @@ pub fn open_project_with(state: &AppState, path: &Path) -> Result<OpenedProject,
             )
         }
         None => {
-            let (project, report) = Project::open(FsStorage::new(path))?;
+            let (mut project, report) = Project::open(FsStorage::new(path))?;
+            // Housekeeping only: a failed thinning must never stop the project opening.
+            let _ = project.thin_history(chrono::Utc::now());
             let id = project.manifest().id.to_string();
             let opened = describe(path, &project, view_of(&project, &report));
             state
@@ -275,6 +278,136 @@ pub fn list_trash_with(state: &AppState, project: &str) -> Result<Vec<TrashRow>,
         }
         Ok(rows)
     })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum SnapshotKind {
+    Timer,
+    Close,
+    Named { name: String },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotRow {
+    pub id: String,
+    pub taken_at: String,
+    pub reason: &'static str,
+    pub name: Option<String>,
+}
+
+pub fn save_document_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+    body: &str,
+) -> Result<(), AppError> {
+    with_project(state, project, |p| p.save_body(id, body))
+}
+
+pub fn take_snapshot_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+    kind: SnapshotKind,
+) -> Result<Id, AppError> {
+    let reason = match kind {
+        SnapshotKind::Timer => SnapshotReason::Timer,
+        SnapshotKind::Close => SnapshotReason::Close,
+        SnapshotKind::Named { name } if name.trim().is_empty() => {
+            return Err(AppError {
+                code: ErrorCode::Invalid,
+                detail: "a named version needs a name".into(),
+            });
+        }
+        SnapshotKind::Named { name } => SnapshotReason::Named(name.trim().to_string()),
+    };
+    with_project(state, project, |p| {
+        p.snapshot(HistoryTarget::Item(id.clone()), reason)
+    })
+}
+
+pub fn list_snapshots_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+) -> Result<Vec<SnapshotRow>, AppError> {
+    with_project(state, project, |p| {
+        let rows = p.list_snapshots(&HistoryTarget::Item(id.clone()))?;
+        Ok(rows
+            .into_iter()
+            .map(|s| {
+                let (reason, name) = match s.reason {
+                    SnapshotReason::Timer => ("timer", None),
+                    SnapshotReason::Close => ("close", None),
+                    SnapshotReason::Named(n) => ("named", Some(n)),
+                    SnapshotReason::Operation(_) => ("operation", None),
+                };
+                SnapshotRow {
+                    id: s.id.to_string(),
+                    taken_at: s
+                        .taken_at
+                        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    reason,
+                    name,
+                }
+            })
+            .collect())
+    })
+}
+
+pub fn restore_snapshot_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+    snapshot: &Id,
+) -> Result<(), AppError> {
+    with_project(state, project, |p| {
+        p.restore_snapshot(&HistoryTarget::Item(id.clone()), snapshot)
+    })
+}
+
+#[tauri::command]
+pub async fn save_document(
+    app: AppHandle,
+    project: String,
+    id: Id,
+    body: String,
+) -> Result<(), AppError> {
+    run(app, move |s| save_document_with(s, &project, &id, &body)).await
+}
+
+#[tauri::command]
+pub async fn take_snapshot(
+    app: AppHandle,
+    project: String,
+    id: Id,
+    kind: SnapshotKind,
+) -> Result<Id, AppError> {
+    run(app, move |s| take_snapshot_with(s, &project, &id, kind)).await
+}
+
+#[tauri::command]
+pub async fn list_snapshots(
+    app: AppHandle,
+    project: String,
+    id: Id,
+) -> Result<Vec<SnapshotRow>, AppError> {
+    run(app, move |s| list_snapshots_with(s, &project, &id)).await
+}
+
+#[tauri::command]
+pub async fn restore_snapshot(
+    app: AppHandle,
+    project: String,
+    id: Id,
+    snapshot: Id,
+) -> Result<(), AppError> {
+    run(app, move |s| {
+        restore_snapshot_with(s, &project, &id, &snapshot)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -701,6 +834,117 @@ mod tests {
             with_project(&state, &o.id, |p| Ok(p.tree())).unwrap(),
             before
         );
+    }
+
+    fn read_doc(state: &AppState, project: &str, id: &Id) -> (String, String) {
+        with_project(state, project, |p| {
+            let i = p.read_item(id)?;
+            Ok((i.header.title, i.body))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn save_document_writes_body_and_keeps_header() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = o.first_document.unwrap();
+        save_document_with(&state, &o.id, &id, "Hello\n").unwrap();
+        let (title, body) = read_doc(&state, &o.id, &id);
+        assert_eq!(title, "Chapter 1");
+        assert_eq!(body, "Hello\n");
+    }
+
+    #[test]
+    fn save_document_unknown_id_is_not_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let err = save_document_with(&state, &o.id, &Id::new(), "x").unwrap_err();
+        assert_eq!(err.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn named_snapshot_lists_with_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = o.first_document.unwrap();
+        let kind = SnapshotKind::Named {
+            name: "Draft 1".into(),
+        };
+        take_snapshot_with(&state, &o.id, &id, kind).unwrap();
+        let rows = list_snapshots_with(&state, &o.id, &id).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].reason, "named");
+        assert_eq!(rows[0].name.as_deref(), Some("Draft 1"));
+    }
+
+    #[test]
+    fn blank_snapshot_name_is_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = o.first_document.unwrap();
+        let kind = SnapshotKind::Named { name: "   ".into() };
+        let err = take_snapshot_with(&state, &o.id, &id, kind).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid);
+        assert!(list_snapshots_with(&state, &o.id, &id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn restore_puts_text_back_and_keeps_current_as_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = o.first_document.unwrap();
+        save_document_with(&state, &o.id, &id, "A\n").unwrap();
+        let snap = take_snapshot_with(&state, &o.id, &id, SnapshotKind::Close).unwrap();
+        save_document_with(&state, &o.id, &id, "B\n").unwrap();
+        // Snapshot times are whole seconds; keep the restore's own snapshot newest.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        restore_snapshot_with(&state, &o.id, &id, &snap).unwrap();
+        assert_eq!(read_doc(&state, &o.id, &id).1, "A\n");
+        let rows = list_snapshots_with(&state, &o.id, &id).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].reason, "timer");
+    }
+
+    #[test]
+    fn open_project_thins_old_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = o.first_document.clone().unwrap();
+        let snaps = with_project(&state, &o.id, |p| {
+            let t = HistoryTarget::Item(id.clone());
+            Ok(vec![
+                p.snapshot(t.clone(), SnapshotReason::Timer)?,
+                p.snapshot(t, SnapshotReason::Timer)?,
+            ])
+        })
+        .unwrap();
+        close_with(&state, &o.id);
+        let day = (chrono::Utc::now() - chrono::Duration::days(40))
+            .date_naive()
+            .and_hms_opt(12, 0, 0)
+            .unwrap()
+            .and_utc();
+        for (n, s) in snaps.iter().enumerate() {
+            let meta = Path::new(&o.path)
+                .join(".history")
+                .join(id.as_str())
+                .join(format!("{s}.json"));
+            let mut v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+            let at = day + chrono::Duration::minutes(n as i64);
+            v["takenAt"] = at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true).into();
+            std::fs::write(&meta, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+        }
+        let o = open_project_with(&state, Path::new(&o.path)).unwrap();
+        let rows = list_snapshots_with(&state, &o.id, &id).unwrap();
+        assert_eq!(rows.len(), 1);
     }
 
     #[test]
