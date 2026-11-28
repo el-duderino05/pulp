@@ -63,6 +63,7 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
   const clockRef = useRef<SnapshotClock | null>(null);
   const focusNew = useRef(fresh); // a new project puts the cursor in its first document, once
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
+  const closing = useRef(false); // a close request that arrives while another is handled is ignored
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -245,7 +246,11 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
           await refresh();
         }),
       }),
-      registerCommand({ id: 'project.showTrash', label: 'library.trash', run: () => act(async () => { if (await leaveDocument()) setView('trash'); }) }),
+      registerCommand({
+        id: 'project.showTrash', label: 'library.trash',
+        // The pane stays empty until the refresh on return re-reads the document, so a stale editor never exists.
+        run: () => act(async () => { if (await leaveDocument()) { setDoc(null); setView('trash'); } }),
+      }),
       registerCommand({
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
@@ -277,8 +282,7 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
-    void getCurrentWindow().onCloseRequested(async (event) => {
-      event.preventDefault();
+    const handleClose = async () => {
       let saved = false;
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
       if (!saved) {
@@ -298,6 +302,12 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
         editorRef.current?.lock(false);
         setError(friendlyMessage(e));
       }
+    };
+    void getCurrentWindow().onCloseRequested(async (event) => {
+      event.preventDefault();
+      if (closing.current) return;
+      closing.current = true;
+      try { await handleClose(); } finally { closing.current = false; }
     }).then((u) => { if (gone) u(); else off = u; });
     return () => { gone = true; off?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps

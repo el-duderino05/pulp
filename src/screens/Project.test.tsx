@@ -697,3 +697,82 @@ it('capability allows destroy', () => {
   const caps = JSON.parse(readFileSync('src-tauri/capabilities/default.json', 'utf8'));
   expect(caps.permissions).toContain('core:window:allow-destroy');
 });
+
+it('coming back from the Trash shows the saved text, and the next save keeps it', async () => {
+  let disk = 'Hello';
+  const calls = mock({
+    read_document: (a) => ({ title: `Title ${a.id}`, body: disk }),
+    save_document: (a) => { disk = a.body; return null; },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('XYZ');
+  await act(async () => { await runCommand('project.showTrash'); });
+  expect(disk).toContain('XYZ');
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('XYZ'));
+  await user.click(screen.getByRole('textbox'));
+  await user.keyboard('Q');
+  await act(async () => { await runCommand('project.showTrash'); }); // flushes the save
+  const last = sent(calls, 'save_document').slice(-1)[0].args.body as string;
+  expect(last).toContain('Q');
+  expect(last).toContain('XYZ');
+});
+
+it('two close requests during one failing save are blocked; a later one quits', async () => {
+  mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  const preventDefault = vi.fn();
+  await act(async () => { await Promise.all([win.handler!({ preventDefault }), win.handler!({ preventDefault })]); });
+  expect(preventDefault).toHaveBeenCalledTimes(2);
+  expect(win.destroy).not.toHaveBeenCalled();
+  expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
+  await closeWindow();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+});
+
+// Ten edits a minute apart make ten minutes of active writing.
+// The clock reads Date.now when it is made, so the fake clock starts before render (and keeps pace with real time until then).
+async function writeTenMinutes(calls: { cmd: string; args: any }[]) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
+  const { asyncWrapper } = getConfig();
+  try {
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    const box = await screen.findByRole('textbox');
+    configure({ asyncWrapper: (cb) => cb() });
+    const user = userEvent.setup({ delay: null });
+    await user.click(box);
+    for (const c of 'abcdefghij') {
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      await user.keyboard(c);
+    }
+    for (let i = 0; i < 5; i++) await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  } finally {
+    vi.useRealTimers();
+    configure({ asyncWrapper });
+  }
+  return calls;
+}
+
+it('after ten minutes of writing, the text is saved and then an automatic snapshot is taken', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
+  await writeTenMinutes(calls);
+  const snaps = sent(calls, 'take_snapshot');
+  expect(snaps).toHaveLength(1);
+  expect(snaps[0].args).toEqual({ project: 'p1', id: 'd1', kind: { kind: 'timer' } });
+  const at = calls.findIndex((c) => c.cmd === 'take_snapshot');
+  const before = calls.slice(0, at).filter((c) => c.cmd === 'save_document').slice(-1)[0];
+  expect(before?.args.body).toContain('j'); // the last edit was saved before the snapshot
+});
+
+it('no automatic snapshot is taken when the save fails', async () => {
+  const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; }, take_snapshot: () => 's1' });
+  await writeTenMinutes(calls);
+  expect(sent(calls, 'save_document').length).toBeGreaterThan(0);
+  expect(sent(calls, 'take_snapshot')).toEqual([]);
+});
