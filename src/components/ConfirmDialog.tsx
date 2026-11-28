@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { t } from '../i18n/en';
+import { dialogKeys } from './dialogKeys';
 
 export default function ConfirmDialog(p: {
   title: string;
@@ -10,7 +11,7 @@ export default function ConfirmDialog(p: {
   onCancel: () => void;
 }) {
   return (
-    <div className="scrim" onKeyDown={(e) => { if (e.key === 'Escape') p.onCancel(); }}>
+    <div className="scrim" onKeyDown={dialogKeys(p.onCancel)}>
       <div role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="card dialog">
         <h2 id="confirm-title">{p.title}</h2>
         <p>{p.message}</p>

@@ -116,17 +116,21 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, [openId, pid]);
 
   // Call after a successful flush, before leaving the open document. Never blocks leaving.
+  // Returns false when the snapshot failed (the error is already showing).
   const closeSnapshot = useCallback(async () => {
     const clock = clockRef.current;
     const id = live.current.openId;
-    if (!id || !clock?.editedSinceSnapshot) return;
+    if (!id || !clock?.editedSinceSnapshot) return true;
     try {
       await takeSnapshot(pid, id, { kind: 'close' });
       clock.snapshotTaken();
+      return true;
     } catch (e) {
       setError(friendlyMessage(e));
+      return false;
     }
   }, [pid]);
+  const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
   const open = useCallback(async (id: string) => {
     if (!(await leaveDocument())) {
@@ -138,7 +142,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
     setSaveError(null);
     setInfo(null);
+    backSnapshotFailed.current = false;
     setDoc(next);
+    setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
   }, [pid, closeSnapshot]);
 
@@ -225,7 +231,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
           editorRef.current?.lock(true);
           try {
-            await closeSnapshot();
+            if (!backSnapshotFailed.current && !(await closeSnapshot())) {
+              backSnapshotFailed.current = true;
+              editorRef.current?.lock(false);
+              return;
+            }
             await closeProject(pid);
           } catch (e) {
             editorRef.current?.lock(false);
@@ -261,13 +271,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       editorRef.current?.lock(true);
       try {
         await restoreSnapshot(pid, id, snapshot);
-        const next = await readDocument(pid, id);
-        setDoc(next);
-        setRev((r) => r + 1);
       } catch (e) {
         editorRef.current?.lock(false);
         throw e;
       }
+      // If this read fails the editor stays locked: it still holds the pre-restore text. Reopening reloads it.
+      const next = await readDocument(pid, id);
+      setDoc(next);
+      setRev((r) => r + 1);
       clockRef.current?.snapshotTaken();
       setSaveError(null);
       setInfo(t('snapshot.restored'));
@@ -338,7 +349,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div className="project-scroll">
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
-              onState={onSaveState} onEdited={() => clockRef.current?.edited()} onWords={noop} />
+              onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={noop} />
           )}
         </div>
       </main>

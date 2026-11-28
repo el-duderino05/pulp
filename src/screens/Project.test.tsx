@@ -369,8 +369,8 @@ it('close snapshot on switch only after edits', async () => {
   expect(order.indexOf('save_document')).toBeLessThan(order.indexOf('take_snapshot'));
 });
 
-it('close snapshot on Back, before the project closes; a failed snapshot does not trap the user', async () => {
-  const calls = mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+it('close snapshot on Back is taken after the save and before the project closes', async () => {
+  const calls = mock({ take_snapshot: () => 's1' });
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
@@ -381,4 +381,60 @@ it('close snapshot on Back, before the project closes; a failed snapshot does no
   const order = calls.map((c) => c.cmd);
   expect(order.indexOf('take_snapshot')).toBeGreaterThan(order.indexOf('save_document'));
   expect(order.indexOf('take_snapshot')).toBeLessThan(order.indexOf('close_project'));
+});
+
+it('Back: a failed close snapshot stays on the project with the error and an editable editor; a second Back goes ahead', async () => {
+  const calls = mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={onBack} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
+  expect(onBack).not.toHaveBeenCalled();
+  expect(sent(calls, 'close_project')).toEqual([]);
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(onBack).toHaveBeenCalled());
+  expect(sent(calls, 'take_snapshot')).toHaveLength(1);
+});
+
+it('a failed close snapshot on a document switch shows the error and still switches', async () => {
+  mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain(t('error.DiskFull'));
+});
+
+it('restore: if the re-read fails the stale editor stays locked, nothing is saved over, and reopening reloads it', async () => {
+  let recovered = false;
+  const calls = mock({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    read_document: (a) => {
+      if (!recovered && calls.some((c) => c.cmd === 'restore_snapshot')) throw { code: 'DiskFull', detail: '' };
+      return { title: `Title ${a.id}`, body: recovered ? 'Restored text' : `Body of ${a.id}` };
+    },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.click(await screen.findByRole('textbox'));
+  await user.keyboard('x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('false');
+  await user.keyboard('y');
+  await new Promise((r) => setTimeout(r, 50));
+  const order = calls.map((c) => c.cmd);
+  expect(order.slice(order.indexOf('restore_snapshot') + 1)).not.toContain('save_document');
+  recovered = true;
+  await user.click(item('Chapter 2'));
+  await user.click(item('Chapter 1'));
+  await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('Restored text'));
+  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
 });

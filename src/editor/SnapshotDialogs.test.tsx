@@ -52,3 +52,18 @@ it('snapshot list says so when empty', () => {
   render(<SnapshotList rows={[]} onRestore={vi.fn()} onClose={vi.fn()} />);
   expect(screen.getByText(t('snapshot.empty'))).toBeTruthy();
 });
+
+it('Tab and Shift+Tab stay inside the dialog', async () => {
+  const user = userEvent.setup();
+  const rows: SnapshotRow[] = [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }];
+  render(<SnapshotList rows={rows} onRestore={vi.fn()} onClose={vi.fn()} />);
+  const restore = screen.getByRole('button', { name: t('snapshot.restore') });
+  const close = screen.getByRole('button', { name: t('common.close') });
+  expect(document.activeElement).toBe(restore);
+  await user.tab();
+  expect(document.activeElement).toBe(close);
+  await user.tab();
+  expect(document.activeElement).toBe(restore);
+  await user.tab({ shift: true });
+  expect(document.activeElement).toBe(close);
+});

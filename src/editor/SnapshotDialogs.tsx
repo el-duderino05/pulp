@@ -2,15 +2,14 @@
 import { useState } from 'react';
 import type { SnapshotRow } from '../app/core';
 import { formatWhen } from '../app/format';
+import { dialogKeys } from '../components/dialogKeys';
 import { t } from '../i18n/en';
-
-const onEscape = (fn: () => void) => (e: React.KeyboardEvent) => { if (e.key === 'Escape') fn(); };
 
 export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string) => void; onCancel: () => void }) {
   const [name, setName] = useState('');
   const trimmed = name.trim();
   return (
-    <div className="scrim" onKeyDown={onEscape(onCancel)}>
+    <div className="scrim" onKeyDown={dialogKeys(onCancel)}>
       <form
         role="dialog" aria-modal="true" aria-labelledby="snapshot-name-label" className="card dialog"
         onSubmit={(e) => { e.preventDefault(); if (trimmed) onSave(trimmed); }}
@@ -36,7 +35,7 @@ export function SnapshotList({ rows, onRestore, onClose }: {
   rows: SnapshotRow[]; onRestore: (id: string) => void; onClose: () => void;
 }) {
   return (
-    <div className="scrim" onKeyDown={onEscape(onClose)}>
+    <div className="scrim" onKeyDown={dialogKeys(onClose)}>
       <div role="dialog" aria-modal="true" aria-labelledby="snapshot-list-title" className="card dialog">
         <h2 id="snapshot-list-title">{t('snapshot.list')}</h2>
         {rows.length === 0 ? <p>{t('snapshot.empty')}</p> : (
