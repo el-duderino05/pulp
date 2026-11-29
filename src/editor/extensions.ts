@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { Mark, Node, type Extensions } from '@tiptap/core';
+import { Mark, Node, type Editor, type Extensions } from '@tiptap/core';
 import { Blockquote } from '@tiptap/extension-blockquote';
 import { Bold } from '@tiptap/extension-bold';
 import { Document } from '@tiptap/extension-document';
@@ -13,8 +13,9 @@ import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Text } from '@tiptap/extension-text';
 import { Underline } from '@tiptap/extension-underline';
-import { NodeSelection, Plugin } from '@tiptap/pm/state';
-import { UndoRedo } from '@tiptap/extensions';
+import { GapCursor } from '@tiptap/pm/gapcursor';
+import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state';
+import { Gapcursor, UndoRedo } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { RawBlockView } from './RawBlockView';
 
@@ -66,6 +67,13 @@ const PulpParagraph = Paragraph.extend({
   },
 });
 
+/** Puts the cursor at the end of the document, after a final protected block if there is one. */
+export function cursorAtEnd(ed: Editor): void {
+  const { doc } = ed.state;
+  const sel = doc.lastChild?.type.name === 'rawBlock' ? new GapCursor(doc.resolve(doc.content.size)) : Selection.atEnd(doc);
+  ed.view.dispatch(ed.state.tr.setSelection(sel));
+}
+
 // Order here is the mark rank order and must equal MARK_ORDER.
 export function pulpExtensions(): Extensions {
   return [
@@ -93,5 +101,6 @@ export function pulpExtensions(): Extensions {
     Subscript.extend({ excludes: 'superscript strike subscript', ...noShortcuts }),
     Superscript.extend({ excludes: 'subscript superscript', ...noShortcuts }),
     UndoRedo,
+    Gapcursor, // a cursor before or after a protected block, so text can be added there
   ];
 }

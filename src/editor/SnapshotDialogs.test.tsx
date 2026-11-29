@@ -41,8 +41,7 @@ it('snapshot list shows names and kinds in the given order, with Restore per row
   expect(items).toHaveLength(4);
   const expected = ['Before the big rewrite', t('snapshot.timer'), t('snapshot.close'), t('snapshot.operation')];
   items.forEach((li, i) => {
-    expect(li.textContent).toContain(expected[i]);
-    expect(li.textContent).toContain(formatWhen(rows[i].takenAt));
+    expect(li.textContent).toContain(`${formatWhen(rows[i].takenAt)} · ${expected[i]}`); // time and name never run together
   });
   await user.click(within(items[1]).getByRole('button', { name: t('snapshot.restore') }));
   expect(onRestore).toHaveBeenCalledWith('s3');

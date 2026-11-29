@@ -586,14 +586,22 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
 
 it('new project focuses the editor', async () => {
   mock();
-  render(<Project opened={opened()} fresh onBack={vi.fn()} />);
+  render(<Project opened={opened()} onBack={vi.fn()} />);
   const box = await screen.findByRole('textbox');
   await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 });
 
-it('existing project does not steal focus', async () => {
+it('reopening an existing project puts the cursor in its document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
+  const box = await screen.findByRole('textbox');
+  await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
+});
+
+it('opening a project does not steal focus from something already focused', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  screen.getByRole('button', { name: t('project.back') }).focus(); // the user got there first
   const box = await screen.findByRole('textbox');
   await act(async () => {});
   expect(box.contains(document.activeElement)).toBe(false);

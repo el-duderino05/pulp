@@ -21,7 +21,7 @@ export const projectsPath = (root: string) => {
   return root.replace(/[\\/]+$/, '') + sep + 'Projects';
 };
 
-export default function Library({ onOpen, info }: { onOpen: (p: OpenedProject, fresh?: boolean) => void; info?: LibraryInfo }) {
+export default function Library({ onOpen, info }: { onOpen: (p: OpenedProject) => void; info?: LibraryInfo }) {
   const [rows, setRows] = useState<ProjectRow[]>([]);
   const [view, setView] = useState<'list' | 'trash'>('list');
   const [naming, setNaming] = useState(false);
@@ -77,7 +77,7 @@ export default function Library({ onOpen, info }: { onOpen: (p: OpenedProject, f
 
   const create = () => act(async () => {
     const p = await createProject(name);
-    onOpen(p, true);
+    onOpen(p);
   });
   const openRow = (r: ProjectRow) => {
     if (r.tooNew) return setError(t('error.TooNew'));
