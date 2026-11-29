@@ -198,7 +198,8 @@ describe('protected blocks', () => {
     const handled = e.view.someProp('handleTextInput', (f) => f(e.view, from, to, 'More', () => e.view.state.tr));
     if (!handled) e.view.dispatch(e.view.state.tr.insertText('More', from, to));
     expect(rawsOf(e.getJSON())).toEqual([table]);
-    expect(e.getJSON().content?.at(-1)).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'More' }] });
+    const blocks = e.getJSON().content ?? [];
+    expect(blocks[blocks.length - 1]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'More' }] });
   });
 
   it('cursorAtEnd lands where typing works, after a raw block or in the last paragraph', async () => {
