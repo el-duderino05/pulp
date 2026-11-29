@@ -42,7 +42,7 @@ export function SnapshotList({ rows, onRestore, onClose }: {
           <ul className="snapshot-list">
             {rows.map((r, i) => (
               <li key={r.id}>
-                <span className="snapshot-when">{formatWhen(r.takenAt)}</span>
+                <span className="snapshot-when">{formatWhen(r.takenAt)}</span>{' · '}
                 <span className="snapshot-kind">{r.reason === 'named' ? r.name : t(KIND[r.reason])}</span>
                 <button type="button" className="btn" autoFocus={i === 0} onClick={() => onRestore(r.id)}>{t('snapshot.restore')}</button>
               </li>

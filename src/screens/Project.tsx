@@ -11,6 +11,7 @@ import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
 import Editor, { type EditorHandle } from '../editor/Editor';
 import type { SaveState } from '../editor/autosave';
+import { cursorAtEnd } from '../editor/extensions';
 import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
@@ -37,7 +38,7 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
   return null;
 }
 
-export default function Project({ opened, onBack, fresh = false }: { opened: OpenedProject; onBack: () => void; fresh?: boolean }) {
+export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
   const pid = opened.id;
   const [tree, setTree] = useState(opened.tree);
   const [selectedId, setSelectedId] = useState<string | null>(opened.firstDocument);
@@ -61,7 +62,7 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
-  const focusNew = useRef(fresh); // a new project puts the cursor in its first document, once
+  const focusFirst = useRef(true); // opening a project puts the cursor in its first document, once
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
   // Commands read the latest state through this, so they can be registered once per view.
@@ -446,7 +447,13 @@ export default function Project({ opened, onBack, fresh = false }: { opened: Ope
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
-              onReady={focusNew.current ? (ed) => { focusNew.current = false; ed.commands.focus('end'); } : undefined} />
+              onReady={focusFirst.current ? (ed) => {
+                focusFirst.current = false;
+                const a = document.activeElement;
+                if (a && a !== document.body) return; // never steal focus the user already moved
+                cursorAtEnd(ed); // carry on writing
+                ed.view.focus(); // now, not a frame later, when the user may have moved on
+              } : undefined} />
           )}
         </div>
         {!write && (

@@ -2,6 +2,7 @@
 // @vitest-environment jsdom
 import { readdirSync, readFileSync } from 'node:fs';
 import { Editor, getSchema } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Node as PMNode } from '@tiptap/pm/model';
 import { EditorContent } from '@tiptap/react';
 import { cleanup, render } from '@testing-library/react';
@@ -9,7 +10,7 @@ import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n/en';
 import { MARK_ORDER, normalizeDoc, parseBody, pulpSchema, serializeBody } from '../markdown';
-import { pulpExtensions } from './extensions';
+import { cursorAtEnd, pulpExtensions } from './extensions';
 
 const tiptapSchema = getSchema(pulpExtensions());
 
@@ -184,6 +185,34 @@ describe('protected blocks', () => {
     const handled = e.view.someProp('handleTextInput', (f) => f(e.view, from, to, 'x', () => e.view.state.tr));
     if (!handled) e.view.dispatch(e.view.state.tr.insertText('x', from, to));
     expect(rawsOf(e.getJSON())).toEqual(['| a |\n|---|']);
+  });
+
+  it('text can be added after a document that is only raw blocks', async () => {
+    const table = '| a | b |\n|---|---|\n| 1 | 2 |';
+    const e = mount(raw(table));
+    await vi.waitFor(() => expect(pre(e)).not.toBeNull());
+    e.commands.setNodeSelection(0);
+    e.view.someProp('handleKeyDown', (f) => f(e.view, new KeyboardEvent('keydown', { key: 'ArrowDown' })));
+    expect(e.state.selection).toBeInstanceOf(GapCursor); // a place to type after the last block
+    const { from, to } = e.state.selection;
+    const handled = e.view.someProp('handleTextInput', (f) => f(e.view, from, to, 'More', () => e.view.state.tr));
+    if (!handled) e.view.dispatch(e.view.state.tr.insertText('More', from, to));
+    expect(rawsOf(e.getJSON())).toEqual([table]);
+    const blocks = e.getJSON().content ?? [];
+    expect(blocks[blocks.length - 1]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'More' }] });
+  });
+
+  it('cursorAtEnd lands where typing works, after a raw block or in the last paragraph', async () => {
+    const e = mount(raw('| a |\n|---|'));
+    cursorAtEnd(e);
+    expect(e.state.selection).toBeInstanceOf(GapCursor);
+    expect(e.state.selection.from).toBe(e.state.doc.content.size);
+    e.destroy();
+    const p = mount(parseBody('Hello'));
+    cursorAtEnd(p);
+    expect(p.state.selection.empty).toBe(true);
+    expect(p.state.selection.$from.parent.textContent).toBe('Hello');
+    expect(p.state.selection.$from.parentOffset).toBe(5);
   });
 
   it('raw block HTML is shown literally', async () => {

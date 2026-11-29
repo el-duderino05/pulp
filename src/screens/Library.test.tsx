@@ -69,7 +69,7 @@ it('new project opens it', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'New project' }));
   await userEvent.type(screen.getByLabelText('Project name'), 'Novel');
   await userEvent.click(screen.getByRole('button', { name: 'Create' }));
-  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(opened, true));
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(opened));
   expect(calls.find((c) => c.cmd === 'create_project')?.args).toEqual({ name: 'Novel' });
 });
 
