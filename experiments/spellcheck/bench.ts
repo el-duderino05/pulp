@@ -107,7 +107,9 @@ async function main() {
       document.getElementById('status')!.textContent = `Done: ${code}`;
     }
   } catch (e) {
+    // A rejected command (e.g. "no dictionary loaded") lands here and is recorded, never read as "all correct".
     results.error = String(e);
+    document.getElementById('status')!.textContent = `Failed: ${results.error}`;
   }
   const json = JSON.stringify(results, null, 2);
   document.getElementById('out')!.textContent = json;

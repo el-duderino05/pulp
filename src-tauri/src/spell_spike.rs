@@ -30,13 +30,20 @@ fn load_strings(state: &SpellState, aff: &str, dic: &str) -> Result<u64, String>
     Ok(ms)
 }
 
-fn check_words(state: &SpellState, words: &[String]) -> Vec<u32> {
-    state
-        .0
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|e| e.check_many(words)))
-        .unwrap_or_default()
+fn with_engine<T>(state: &SpellState, f: impl FnOnce(&Engine) -> T) -> Result<T, String> {
+    let guard = state.0.lock().map_err(|e| e.to_string())?;
+    guard
+        .as_ref()
+        .map(f)
+        .ok_or_else(|| "no dictionary loaded".to_string())
+}
+
+fn check_words(state: &SpellState, words: &[String]) -> Result<Vec<u32>, String> {
+    with_engine(state, |e| e.check_many(words))
+}
+
+fn suggest_word(state: &SpellState, word: &str) -> Result<Vec<String>, String> {
+    with_engine(state, |e| e.suggest(word))
 }
 
 /// Returns the load time in milliseconds (file reading is not counted).
@@ -49,20 +56,16 @@ pub fn spike_spell_load(
     load_strings(&state, &read(&aff_path)?, &read(&dic_path)?)
 }
 
-/// Indexes of the misspelled words.
+/// Indexes of the misspelled words. An error (not an empty list, which would
+/// mean "all correct") when no dictionary is loaded.
 #[tauri::command]
-pub fn spike_spell_check(state: State<SpellState>, words: Vec<String>) -> Vec<u32> {
+pub fn spike_spell_check(state: State<SpellState>, words: Vec<String>) -> Result<Vec<u32>, String> {
     check_words(&state, &words)
 }
 
 #[tauri::command]
-pub fn spike_spell_suggest(state: State<SpellState>, word: String) -> Vec<String> {
-    state
-        .0
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|e| e.suggest(&word)))
-        .unwrap_or_default()
+pub fn spike_spell_suggest(state: State<SpellState>, word: String) -> Result<Vec<String>, String> {
+    suggest_word(&state, &word)
 }
 
 /// Writes the benchmark's JSON to `experiments/spellcheck/results/<timestamp>.json`
@@ -96,6 +99,13 @@ mod tests {
         let state = SpellState::default();
         load_strings(&state, &tiny("tiny.aff"), &tiny("tiny.dic")).unwrap();
         let bad = check_words(&state, &["writer".into(), "wrnog".into()]);
-        assert_eq!(bad, vec![1]);
+        assert_eq!(bad, Ok(vec![1]));
+    }
+
+    #[test]
+    fn checking_and_suggesting_without_an_engine_is_an_error() {
+        let state = SpellState::default();
+        assert!(check_words(&state, &["writer".into()]).is_err());
+        assert!(suggest_word(&state, "writer").is_err());
     }
 }
