@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 /target
+
+# Spell-check spike benchmark output
+/experiments/spellcheck/results/
