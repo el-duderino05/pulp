@@ -133,12 +133,12 @@ impl Library {
         Ok(self.root.join(LIBRARY_DIRS[0]).join(folder))
     }
 
-    /// Sends one trash entry to the computer's trash for good.
+    /// Sends one trash entry to the computer's trash for good (on Android, deletes it permanently).
     pub fn delete_from_trash(&self, entry: &Id) -> Result<(), LibraryError> {
         self.delete_from_trash_with(&FsStorage::new(&self.root), entry)
     }
 
-    /// Sends every trash entry to the computer's trash; returns how many.
+    /// Sends every trash entry to the computer's trash (on Android, deletes them permanently); returns how many.
     /// Stops at the first failure.
     pub fn empty_trash(&self) -> Result<usize, LibraryError> {
         self.empty_trash_with(&FsStorage::new(&self.root))

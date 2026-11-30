@@ -322,7 +322,7 @@ impl<S: Storage> Project<S> {
         Ok(out)
     }
 
-    /// Sends one trash entry to the computer's trash for good. Unknown: `NotFound`.
+    /// Sends one trash entry to the computer's trash for good (on Android, deletes it permanently). Unknown: `NotFound`.
     pub fn delete_from_trash(&mut self, entry: &Id) -> Result<(), ProjectError> {
         let dir = entry_dir(entry);
         if !self.storage.exists(&dir) {
@@ -331,7 +331,7 @@ impl<S: Storage> Project<S> {
         Ok(self.storage.discard(&dir)?)
     }
 
-    /// Sends every trash entry to the computer's trash; returns how many.
+    /// Sends every trash entry to the computer's trash (on Android, deletes them permanently); returns how many.
     pub fn empty_trash(&mut self) -> Result<usize, ProjectError> {
         let names = match self.storage.list(&trash_root()) {
             Ok(v) => v,
