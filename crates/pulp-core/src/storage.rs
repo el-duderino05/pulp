@@ -176,7 +176,8 @@ pub trait Storage {
     /// left alone and an error is returned.
     fn remove_dir(&self, p: &RelPath) -> Result<(), StorageError>;
     fn exists(&self, p: &RelPath) -> bool;
-    /// Moves a file or a whole folder to the operating system's trash.
+    /// Moves a file or a whole folder to the operating system's trash. On Android
+    /// there is no such trash, so the item is deleted permanently.
     fn discard(&self, p: &RelPath) -> Result<(), StorageError>;
 }
 
@@ -440,7 +441,8 @@ impl Storage for FsStorage {
     }
 
     // Android has no OS trash the `trash` crate can use, so the item is deleted for
-    // good; callers have already stored a copy in the history trash.
+    // good. Callers that discard Pulp's own trash entries (trash.rs, library_trash.rs)
+    // keep no other copy, so on Android those deletions cannot be undone.
     #[cfg(target_os = "android")]
     fn discard(&self, p: &RelPath) -> Result<(), StorageError> {
         remove_permanently(&self.resolve(p)?).map_err(|e| Self::map_io(p, &e))
