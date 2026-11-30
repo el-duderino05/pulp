@@ -8,7 +8,7 @@ Date: 2026-11-30. Part C, Task 7 of Plan 4.
 
 Pulp's core library (`pulp-core`) could not be built for Android as it stood. There were two causes, one of them a real problem, and both are now fixed in the code:
 
-1. **The "trash" library has no Android version.** Pulp used it to move deleted files to the recycle bin. Android has no such bin that the library can reach. This was a real problem, not a missing-tool problem, so the NDK would not have fixed it. On Android, deleting now removes the item for good. The copy kept in Pulp's own history trash is made before this step, so nothing is lost.
+1. **The "trash" library has no Android version.** Pulp used it to move deleted files to the recycle bin. Android has no such bin that the library can reach. This was a real problem, not a missing-tool problem, so the NDK would not have fixed it. On Android, deleting now removes the item for good. **This has a consequence.** Pulp has its own trash, where deleted items wait to be restored. When someone uses "Delete from trash" or "Empty trash" in Pulp, Pulp then also sends the item to the computer's recycle bin, as the master design requires. Android has no recycle bin to send it to, so on Android emptying Pulp's trash deletes for good, and on a computer it goes to the recycle bin. Deleting an item into Pulp's trash is still safe on Android; only the final emptying is permanent.
 2. **The file-checking library (`jsonschema`) came with an internet client built in.** That client needs a C compiler, which Pulp does not need, because Pulp works fully offline. It is now switched off. All of Pulp's tests still pass.
 
 After both changes, `cargo check -p pulp-core --target aarch64-linux-android` succeeds with no NDK and no C compiler. That proves the code compiles for Android. It does not prove it runs on a phone.
@@ -16,45 +16,72 @@ After both changes, `cargo check -p pulp-core --target aarch64-linux-android` su
 ## What was run, and what it said
 
 1. `rustup target add aarch64-linux-android`: installed.
-2. `cargo check -p pulp-core --target aarch64-linux-android` (before any change) failed in the `trash` crate, version 5.4.0. Errors, word for word:
+2. `cargo check -p pulp-core --target aarch64-linux-android` (before any change) failed in two places in the same run: the `trash` crate, version 5.4.0 (errors below, word for word, with full paths), and `aws-lc-sys` (point 3). Cargo printed `Compiling aws-lc-sys v0.47.0` first, then:
 
 ```
 error[E0433]: cannot find module or crate `platform` in this scope
-   --> trash-5.4.0\src\lib.rs:106:35
+   --> C:\Users\gonca\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\trash-5.4.0\src\lib.rs:106:35
+    |
 106 |         Self { platform_specific: platform::PlatformTrashContext::new() }
     |                                   ^^^^^^^^ use of unresolved module or unlinked crate `platform`
+    |
+    = help: if you wanted to use a crate named `platform`, use `cargo add platform` to add it to your `Cargo.toml`
 
 error[E0599]: no method named `delete_all_canonicalized` found for reference `&TrashContext` in the current scope
-   --> trash-5.4.0\src\lib.rs:155:14
+   --> C:\Users\gonca\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\trash-5.4.0\src\lib.rs:155:14
+    |
 155 |         self.delete_all_canonicalized(full_paths)
     |              ^^^^^^^^^^^^^^^^^^^^^^^^ method not found in `&TrashContext`
 
 error[E0433]: cannot find module or crate `platform` in this scope
-   --> trash-5.4.0\src\lib.rs:102:24
+   --> C:\Users\gonca\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\trash-5.4.0\src\lib.rs:102:24
+    |
 102 |     platform_specific: platform::PlatformTrashContext,
     |                        ^^^^^^^^ use of unresolved module or unlinked crate `platform`
+    |
+    = help: if you wanted to use a crate named `platform`, use `cargo add platform` to add it to your `Cargo.toml`
 
 Some errors have detailed explanations: E0433, E0599.
+For more information about an error, try `rustc --explain E0433`.
 error: could not compile `trash` (lib) due to 3 previous errors
 ```
 
-3. After fix 1, the same check failed in `aws-lc-sys` v0.47.0 (a C cryptography library), which needs a C compiler:
+3. In the same run, `aws-lc-sys` v0.47.0 (a C cryptography library) needs a C compiler. Cargo printed `Compiling aws-lc-sys v0.47.0`, then its build step reported (first lines of that output, word for word; the full output repeats the two ToolNotFound lines many times):
 
 ```
-cargo:warning=Compiler family detection failed due to error: ToolNotFound: failed to find tool "aarch64-linux-android-clang": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
-cargo:warning=Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang.exe": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
+   Compiling aws-lc-sys v0.47.0
+warning: aws-lc-sys@0.47.0: Emitting configuration: cargo:rustc-cfg=universal
+warning: aws-lc-sys@0.47.0: Building with: CC
+warning: aws-lc-sys@0.47.0: Symbol Prefix: Some("aws_lc_0_47_0")
+warning: aws-lc-sys@0.47.0: Target platform: 'aarch64-linux-android'
+warning: aws-lc-sys@0.47.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "aarch64-linux-android-clang": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
+warning: aws-lc-sys@0.47.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang.exe": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
+warning: aws-lc-sys@0.47.0: Compilation of 'c11.c' failed - Err(Error { kind: ToolNotFound, message: "failed to find tool \"clang.exe\": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)" }).
+```
+
+   After fix 1 the same check stopped here, ending with:
+
+```
 error occurred in cc-rs: failed to find tool "clang.exe": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
 ```
 
    The chain was `jsonschema` -> `reqwest` -> `rustls` -> `aws-lc-rs` -> `aws-lc-sys`. This one is a missing-NDK failure by itself, but the whole chain was unwanted, so fix 2 removed it instead of recording it as a gap.
 4. After fix 2: `cargo check -p pulp-core --target aarch64-linux-android` finished with exit code 0.
 5. `cargo test -p pulp-core` on Windows: all tests pass. `cargo check --workspace` on Windows: passes.
+6. `cargo check -p pulp-core --tests --target aarch64-linux-android` (this also compiles the Android-only test) finished with exit code 0. So the Android-only test compiles; it has still not been run.
 
 ## Crates that need the NDK or a C compiler
 
 - **Before the fixes:** `aws-lc-sys` (needs a C compiler; pulled in by `jsonschema`'s default features through `reqwest` and `rustls`). Also in that chain: `jni` and `rustls-platform-verifier-android`, which are Android-specific glue and compiled fine.
 - **After the fixes:** none. The `cc` build helper does not appear anywhere in the Android dependency list of `pulp-core`.
 - **Not checked:** the Tauri shell (`src-tauri`) for Android. Building it needs the full Android toolchain (NDK, Android SDK, Java), so it is part of Task 8, not this test.
+
+## Open decision for Gonçalo
+
+On Android, emptying Pulp's trash (or using "Delete from trash") deletes for good, with no recycle bin to fall back on. On a computer, the same action sends the item to the recycle bin, which the master design requires. Nothing was changed for this. It needs a decision:
+
+- **Accept it.** Android users are told that emptying Pulp's trash cannot be undone. Simplest.
+- **Keep a holding area inside Pulp on Android.** Emptying the trash would first move items there, so they could still be rescued for a while. More work, and it uses phone storage.
 
 ## Code changes
 
