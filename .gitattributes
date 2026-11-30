@@ -1,1 +1,6 @@
 src/markdown/fixtures/*.md text eol=lf
+experiments/import/samples/expected.md text eol=lf
+experiments/import/samples/expected-report.json text eol=lf
+experiments/import/samples/*.odt binary
+experiments/import/samples/*.rtf binary
+experiments/import/samples/*.docx binary

@@ -1,0 +1,9 @@
+[
+  { "kind": "table", "detail": "2x2 table: cell text kept as plain paragraphs", "treatment": "degraded" },
+  { "kind": "footnote", "detail": "The footnote text.", "treatment": "lost" },
+  { "kind": "image", "detail": "inline image", "treatment": "lost" },
+  { "kind": "comment", "detail": "The comment text.", "treatment": "lost" },
+  { "kind": "trackedChange", "detail": "insertion: Inserted words. (left out)", "treatment": "lost" },
+  { "kind": "trackedChange", "detail": "deletion: Deleted words. (original text kept)", "treatment": "degraded" },
+  { "kind": "textBox", "detail": "Text box content: kept as a plain paragraph", "treatment": "degraded" }
+]
