@@ -64,6 +64,7 @@ interface State {
   styles: Map<string, Element>;
   listStyles: Map<string, Element>;
   regions: Map<string, { kind: 'insertion' | 'deletion'; el: Element }>;
+  expanded: Set<string>;
   report: ReportItem[];
   quotes: WeakSet<PulpNode>;
   after: PulpNode[]; // blocks that go right after the paragraph being built (text boxes)
@@ -202,6 +203,9 @@ function change(e: Element, props: Props, runs: PulpNode[], st: State): void {
     if (e.tagName === 'text:change-start') st.skipped.push({ item: addReport(st, { kind: 'trackedChange', detail: '', treatment: 'lost' }), text: '' });
     else if (e.tagName === 'text:change-end') finishInsertion(st);
   } else if (e.tagName !== 'text:change-end') {
+    // A region is expanded once: a repeat means it refers back to itself, or fans out without end.
+    if (st.expanded.has(id)) throw new ImportError('malformed', 'tracked change refers to itself');
+    st.expanded.add(id);
     // D5: deleted text is the original text, so it goes back where it was.
     const deleted: PulpNode[] = [];
     Array.from(region.el.getElementsByTagName('text:p')).forEach((p, i) => {
@@ -360,7 +364,7 @@ export function importOdt(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
   const text = xml.getElementsByTagName('office:text')[0];
   if (!text) throw new ImportError('malformed', 'no office:text');
 
-  const st: State = { styles: new Map(), listStyles: new Map(), regions: new Map(), report: [], quotes: new WeakSet(), after: [], objs: false, skipped: [] };
+  const st: State = { styles: new Map(), listStyles: new Map(), regions: new Map(), expanded: new Set(), report: [], quotes: new WeakSet(), after: [], objs: false, skipped: [] };
   // styles.xml first, so an automatic style in content.xml wins over a named one with the same name.
   const docs = [files['styles.xml'] && parseXml(xmlText(files['styles.xml'], 'styles.xml'), 'styles.xml', limits.maxDepth), xml];
   for (const d of docs) {

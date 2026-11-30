@@ -305,6 +305,23 @@ describe('importOdt report', () => {
     expect(r.report).toEqual([{ kind: 'trackedChange', detail: 'deletion: Deleted words. (original text kept)', treatment: 'degraded' }]);
   });
 
+  const del = (id: string, inner: string) => `<text:changed-region text:id="${id}"><text:deletion><office:change-info><dc:creator>x</dc:creator></office:change-info><text:p>${inner}</text:p></text:deletion></text:changed-region>`;
+  const ref = (id: string) => `<text:change text:change-id="${id}"/>`;
+  const body = (regs: string) => `<text:tracked-changes>${regs}</text:tracked-changes><text:p>${ref('a')}</text:p>`;
+
+  it('refuses a change region that refers to itself', () => {
+    expect(codeOf(() => run(body(del('a', `x${ref('a')}`))))).toBe('malformed');
+  });
+
+  it('refuses two change regions that refer to each other', () => {
+    expect(codeOf(() => run(body(del('a', ref('b')) + del('b', ref('a')))))).toBe('malformed');
+  });
+
+  it('refuses a change region that fans out to the same regions over and over', () => {
+    const regs = Array.from({ length: 40 }, (_, i) => del(i === 0 ? 'a' : `r${i}`, i === 39 ? 'end' : `${ref(`r${i + 1}`)}${ref(`r${i + 1}`)}`)).join('');
+    expect(codeOf(() => run(body(regs)))).toBe('malformed');
+  });
+
   it('does not list the tracked-changes block as body text', () => {
     expect(run(`${regions}<text:p>x</text:p>`).doc).toEqual(doc(p(t('x'))));
   });
