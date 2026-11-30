@@ -142,7 +142,6 @@ try {
   Convert-Lo 'master.docx' 'odt' 'lo.odt'
   Convert-Lo 'master.docx' 'rtf' 'lo.rtf'
   if ($Long) { Convert-Lo 'long.docx' 'odt' 'long-lo.odt'; Convert-Lo 'long.docx' 'rtf' 'long-lo.rtf' }
-} catch { Write-Host $_.InvocationInfo.PositionMessage; throw } finally {
-  Get-Process soffice -ErrorAction SilentlyContinue | Stop-Process -Force
-}
+} catch { Write-Host $_.InvocationInfo.PositionMessage; throw }
+# No cleanup needed: `--convert-to` runs headless and exits on its own, and the call is piped to Out-Null so it is waited for.
 Remove-Item -ErrorAction SilentlyContinue $png
