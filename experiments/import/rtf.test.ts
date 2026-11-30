@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { br, doc, h, li, ol, p, quote, t, ul } from '../../src/markdown/test-builders';
 import { importRtf } from './rtf';
 import { scoreAgainst, toBody } from './score';
-import { ImportError, type ReportItem } from './types';
+import { DEFAULT_LIMITS, ImportError, type ReportItem } from './types';
 
 const bytes = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0) & 0xff);
 const texts = (s: string) => importRtf(bytes(s)).doc.content?.map((p) => p.content?.map((t) => t.text).join('') ?? '');
@@ -139,6 +139,29 @@ describe('importRtf 1a elements', () => {
   it('starts a new list when the list changes', () => {
     const body = item(1, 0, 'a') + item(2, 0, 'b');
     expect(run(body, lists).doc).toEqual(doc(ul(li(p(t('a')))), ol(3, li(p(t('b'))))));
+  });
+
+  const depthOf = (n: { content?: unknown[] }): number => 1 + Math.max(0, ...((n.content ?? []) as { content?: unknown[] }[]).map(depthOf));
+  it('clamps \\ilvl to 0..8, so a rising \\ilvl cannot build a deep document', () => {
+    let body = '';
+    for (let i = 0; i < 300; i++) body += item(1, i, 'x');
+    const res = run(body, lists);
+    expect(depthOf(res.doc)).toBeLessThanOrEqual(2 * 9 + 3);
+    expect(() => toBody(res)).not.toThrow();
+  });
+
+  it('survives a huge run of rising \\ilvl', () => {
+    let body = '';
+    for (let i = 0; i < 20000; i++) body += item(1, i, 'x');
+    expect(() => toBody(run(body, lists))).not.toThrow();
+  });
+
+  it('refuses a list nested deeper than maxDepth as malformed', () => {
+    let body = '';
+    for (let i = 0; i < 9; i++) body += item(1, i, 'x');
+    const input = bytes(r`{\rtf1\ansi${lists}
+${body}}`);
+    expect(codeOf(() => importRtf(input, { ...DEFAULT_LIMITS, maxDepth: 8 }))).toBe('malformed');
   });
 
   it('reads bullets from \\pntext', () => {

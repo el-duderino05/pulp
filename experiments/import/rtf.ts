@@ -205,6 +205,8 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
       else blocks.push(node);
       top = { level: info.level, key: info.key, kind: info.kind, node };
       listStack.push(top);
+      // Each list level is a list and a list item, so a document that deep is refused (as for groups and XML).
+      if (listStack.length * 2 > limits.maxDepth) throw new ImportError('malformed', 'lists nested too deeply');
     }
     const item: PulpNode = { type: 'listItem', content: [paragraph] };
     top.node.content?.push(item);
@@ -429,7 +431,7 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
           else if (word === 's' && value !== undefined) para.style = value;
           else if (word === 'outlinelevel' && value !== undefined) para.outline = value;
           else if (word === 'ls' && value !== undefined) para.ls = value;
-          else if (word === 'ilvl' && value !== undefined) para.ilvl = value;
+          else if (word === 'ilvl' && value !== undefined) para.ilvl = Math.min(8, Math.max(0, value)); // RTF's own range
           else if (word === 'intbl') para.intbl = true;
           else if (word === 'trowd') {
             if (!tbl) {

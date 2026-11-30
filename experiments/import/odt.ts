@@ -335,7 +335,17 @@ function blocks(parent: Element, out: PulpNode[], st: State, o: Ctx): void {
         table(el, out, st, o);
         break;
       default:
-        if (!IGNORED.has(el.tagName) && !el.tagName.endsWith('-decls')) blocks(el, out, st, o);
+        if (el.tagName === 'draw:frame' || el.tagName === 'draw:image' || SHAPES.has(el.tagName)) {
+          // Anchored to the page or a section, not to a paragraph: same handling, and any text box paragraphs go here.
+          const saved = st.after;
+          st.after = [];
+          if (el.tagName === 'draw:frame') frame(el, st);
+          else if (el.tagName === 'draw:image') addReport(st, { kind: 'image', detail: 'image', treatment: 'lost' });
+          else shape(el, st);
+          out.push(...st.after);
+          st.after = saved;
+          st.objs = false;
+        } else if (!IGNORED.has(el.tagName) && !el.tagName.endsWith('-decls')) blocks(el, out, st, o);
     }
   }
 }

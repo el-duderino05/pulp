@@ -325,6 +325,29 @@ describe('importOdt report', () => {
     expect(r.report).toEqual(boxReport);
   });
 
+  it('reports a page-anchored image directly under office:text', () => {
+    const r = run('<draw:frame text:anchor-type="page"><draw:image xlink:href="media/image1.png"/></draw:frame><text:p>b</text:p>');
+    expect(r.doc).toEqual(doc(p(t('b'))));
+    expect(r.report).toEqual([{ kind: 'image', detail: 'image', treatment: 'lost' }]);
+  });
+
+  it('reports a bare draw:image directly under office:text', () => {
+    const r = run('<draw:image xlink:href="media/image1.png"/><text:p>b</text:p>');
+    expect(r.report).toEqual([{ kind: 'image', detail: 'image', treatment: 'lost' }]);
+  });
+
+  it('reports a page-anchored Word text box as a text box, not body text', () => {
+    const r = run('<draw:frame text:anchor-type="page"><draw:text-box><text:p>Text box content</text:p></draw:text-box></draw:frame><text:p>b</text:p>');
+    expect(r.doc).toEqual(doc(p(t('Text box content')), p(t('b'))));
+    expect(r.report).toEqual(boxReport);
+  });
+
+  it('reports a page-anchored LibreOffice text box (draw:custom-shape) as a text box', () => {
+    const r = run('<draw:custom-shape text:anchor-type="page"><text:p>Text box content</text:p></draw:custom-shape><text:p>b</text:p>');
+    expect(r.doc).toEqual(doc(p(t('Text box content')), p(t('b'))));
+    expect(r.report).toEqual(boxReport);
+  });
+
   it('reports a frame holding something else as lost', () => {
     const r = run('<text:p>x<draw:frame><draw:object xlink:href="Object 1"/></draw:frame></text:p>');
     expect(r.doc).toEqual(doc(p(t('x'))));
