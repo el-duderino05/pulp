@@ -16,7 +16,7 @@ This spec only adds what the master spec leaves open for 1a: architecture, exact
 | **2. Pulp Markdown** | The written Pulp Markdown definition (prose subset for 1a) and the TypeScript converter between editor and Markdown body, with the round-trip test suite | Plan 1 (header handled by core) | Done |
 | **3a. App plumbing and screens** | Tauri commands over `pulp-core` (the core boundary), command registry, first launch, Library screen, project screen with the tree (add folders and documents, rename, reorder, trash), project and Library trash views (restore, permanent deletion), the read-only refusal for `TooNew` projects, reports for reconcile results (found, missing, duplicates). Documents open in a simple placeholder pane. | Plan 1 | — |
 | **3b. Writing** | The editor (TipTap, matching `pulpSchema`, with a schema-match test) with Write/Revise shells, open and save through Plan 2's converter, protected display of raw blocks, autosave wiring and save-failure warnings, snapshot timer, named snapshots, snapshot restore, and a new project opening straight into its first document, "Chapter 1", cursor ready | Plans 2 and 3a | — |
-| **4. Technical tests** | Spell-check speed (JavaScript vs Rust), ODT/RTF import quality, Android open-and-save | Plan 1 | A done |
+| **4. Technical tests** | Spell-check speed (JavaScript vs Rust), ODT/RTF import quality, Android open-and-save | Plan 1 | A, B done |
 
 Plan 3 is split so that 3a gives a clickable app early and each pull request stays reviewable. Before 3a's step-by-step plan is written, simple mockups of the first-launch, Library, project and editor screens are approved by the owner, so the layout is settled before it is built; questions the specs leave open go to the owner.
 
