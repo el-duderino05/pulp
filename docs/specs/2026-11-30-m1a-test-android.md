@@ -46,7 +46,7 @@ For more information about an error, try `rustc --explain E0433`.
 error: could not compile `trash` (lib) due to 3 previous errors
 ```
 
-3. In the same run, `aws-lc-sys` v0.47.0 (a C cryptography library) needs a C compiler. Cargo printed `Compiling aws-lc-sys v0.47.0`, then its build step reported (first lines of that output, word for word; the full output repeats the two ToolNotFound lines many times):
+3. In the same run, `aws-lc-sys` v0.47.0 (a C cryptography library) needs a C compiler. Cargo printed `Compiling aws-lc-sys v0.47.0`, then its build step reported (first lines of that output, then the error heading Cargo printed after them (seen on a re-run with `--keep-going`; plain `cargo check` stops at the `trash` errors first), word for word; the full output repeats the two ToolNotFound lines many times):
 
 ```
    Compiling aws-lc-sys v0.47.0
@@ -57,6 +57,7 @@ warning: aws-lc-sys@0.47.0: Target platform: 'aarch64-linux-android'
 warning: aws-lc-sys@0.47.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "aarch64-linux-android-clang": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
 warning: aws-lc-sys@0.47.0: Compiler family detection failed due to error: ToolNotFound: failed to find tool "clang.exe": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)
 warning: aws-lc-sys@0.47.0: Compilation of 'c11.c' failed - Err(Error { kind: ToolNotFound, message: "failed to find tool \"clang.exe\": program not found (see https://docs.rs/cc/latest/cc/#compile-time-requirements for help)" }).
+error: failed to run custom build command for `aws-lc-sys v0.47.0`
 ```
 
    After fix 1 the same check stopped here, ending with:
@@ -91,9 +92,10 @@ On Android, emptying Pulp's trash (or using "Delete from trash") deletes for goo
 ## Not verified
 
 - The Android-only test has never run, because no device was available.
-- The Plan 4 line in the milestone spec has no table row to update, so it was left unchanged.
-- Other Android targets (32-bit ARM, x86) were not checked; they use the same code path.
+- Other Android targets (32-bit ARM, x86) were not checked. They probably behave the same, but that is not verified.
 
 ## Waiting on Gonçalo
+
+Open decision: on Android, deleting from or emptying Pulp's trash removes files for good (there is no computer trash to send them to). Either accept that, or add a holding area inside Pulp.
 
 Decision D4: install Android Studio and use a phone or an emulator? If yes, Task 8 runs the app and this test on a device. If no, this document is the final result for Part C.
