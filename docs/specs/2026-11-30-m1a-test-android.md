@@ -2,7 +2,7 @@
 
 Date: 2026-11-30. Part C, Task 7 of Plan 4.
 
-**Not run on a device: tools not installed.** No Android NDK, Android Studio, phone or emulator was installed or used. Only the Rust compiler's Android target (`aarch64-linux-android`, the 64-bit ARM chip in almost every current phone) was added. The on-device test (Task 8) waits on Gonçalo's decision D4: whether to install Android Studio and use a phone or an emulator.
+**Compile check only: no device or emulator was used.** No Android NDK, Android Studio, phone or emulator was installed or used. The only target checked was the Rust compiler's 64-bit ARM Android target (`aarch64-linux-android`), and only by compiling. No phone of any make or model has run Pulp, so whether it works on any particular phone is not known. The on-device test (Task 8) waits on Gonçalo's decision D4: whether to install Android Studio and use a phone or an emulator.
 
 ## In plain words
 
@@ -77,12 +77,13 @@ error occurred in cc-rs: failed to find tool "clang.exe": program not found (see
 - **After the fixes:** none. The `cc` build helper does not appear anywhere in the Android dependency list of `pulp-core`.
 - **Not checked:** the Tauri shell (`src-tauri`) for Android. Building it needs the full Android toolchain (NDK, Android SDK, Java), so it is part of Task 8, not this test.
 
-## Open decision for Gonçalo
+## Decision: deleting on Android (decided 2026-12-01)
 
-On Android, emptying Pulp's trash (or using "Delete from trash") deletes for good, with no recycle bin to fall back on. On a computer, the same action sends the item to the recycle bin, which the master design requires. Nothing was changed for this. It needs a decision:
+Gonçalo decided: Pulp's own project trash (`.trash`) is the safety net on Android, so anything trashed inside Pulp stays recoverable. Only permanent deletion is final, and it must always ask for confirmation first.
 
-- **Accept it.** Android users are told that emptying Pulp's trash cannot be undone. Simplest.
-- **Keep a holding area inside Pulp on Android.** Emptying the trash would first move items there, so they could still be rescued for a while. More work, and it uses phone storage.
+This matches the app as it is: both ways of deleting permanently ("Delete from trash" and "Empty trash", in the project trash and the Library trash) already ask for confirmation first. No code was changed for this decision.
+
+Still to do before Pulp ships on Android: the confirmation wording says the item "goes to your computer's trash", which is not true on Android. That text is app wording, so it is left for the Android work.
 
 ## Code changes
 
@@ -92,10 +93,8 @@ On Android, emptying Pulp's trash (or using "Delete from trash") deletes for goo
 ## Not verified
 
 - The Android-only test has never run, because no device was available.
-- Other Android targets (32-bit ARM, x86) were not checked. They probably behave the same, but that is not verified.
+- Only the `aarch64-linux-android` target was compiled. Other Android targets (32-bit ARM, x86) were not checked, and no phone or emulator of any kind has been tested.
 
 ## Waiting on Gonçalo
-
-Open decision: on Android, deleting from or emptying Pulp's trash removes files for good (there is no computer trash to send them to). Either accept that, or add a holding area inside Pulp.
 
 Decision D4: install Android Studio and use a phone or an emulator? If yes, Task 8 runs the app and this test on a device. If no, this document is the final result for Part C.
