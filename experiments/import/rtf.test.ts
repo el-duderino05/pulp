@@ -156,12 +156,12 @@ describe('importRtf 1a elements', () => {
     expect(() => toBody(run(body, lists))).not.toThrow();
   });
 
-  it('refuses a list nested deeper than maxDepth as malformed', () => {
+  it('refuses a list nested deeper than maxRtfGroupDepth as malformed', () => {
     let body = '';
     for (let i = 0; i < 9; i++) body += item(1, i, 'x');
     const input = bytes(r`{\rtf1\ansi${lists}
 ${body}}`);
-    expect(codeOf(() => importRtf(input, { ...DEFAULT_LIMITS, maxDepth: 8 }))).toBe('malformed');
+    expect(codeOf(() => importRtf(input, { ...DEFAULT_LIMITS, maxRtfGroupDepth: 8 }))).toBe('malformed');
   });
 
   it('reads bullets from \\pntext', () => {

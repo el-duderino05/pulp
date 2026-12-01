@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Pieces both importers share: which style names mean "quote", and how text runs and marks are built.
-import { MARK_ORDER, type PulpMark, type PulpMarkName, type PulpNode } from '../../src/markdown';
+// Straight from model, not the index: the hostile-input tests load this file in plain Node, which cannot run parse.ts.
+import { MARK_ORDER, type PulpMark, type PulpMarkName, type PulpNode } from '../../src/markdown/model';
 
 /** LibreOffice ("Quotations", "Quote"), Word in English ("Quote") and in Portuguese ("Citação"), and the intense variants. */
 export const QUOTE_NAME = /^(quotations?|quote|intense ?quote|block ?quotation|cita[cç][aã]o)/i;

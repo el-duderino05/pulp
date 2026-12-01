@@ -50,10 +50,10 @@ describe('importOdt safety limits', () => {
     expect(codeOf(() => importOdt(bytes))).toBe('encrypted');
   });
 
-  it('rejects XML nested deeper than maxDepth as malformed', () => {
+  it('rejects XML nested deeper than maxXmlDepth as malformed', () => {
     const deep = '<text:span>'.repeat(50) + 'x' + '</text:span>'.repeat(50);
     const bytes = odt({ 'content.xml': content(`<text:p>${deep}</text:p>`) });
-    expect(codeOf(() => importOdt(bytes, { ...DEFAULT_LIMITS, maxDepth: 20 }))).toBe('malformed');
+    expect(codeOf(() => importOdt(bytes, { ...DEFAULT_LIMITS, maxXmlDepth: 20 }))).toBe('malformed');
   });
 
   it('rejects content.xml that is not well-formed as malformed', () => {
@@ -310,16 +310,16 @@ describe('importOdt report', () => {
   const body = (regs: string) => `<text:tracked-changes>${regs}</text:tracked-changes><text:p>${ref('a')}</text:p>`;
 
   it('refuses a change region that refers to itself', () => {
-    expect(codeOf(() => run(body(del('a', `x${ref('a')}`))))).toBe('malformed');
+    expect(codeOf(() => run(body(del('a', `x${ref('a')}`))))).toBe('malformedTrackedChanges');
   });
 
   it('refuses two change regions that refer to each other', () => {
-    expect(codeOf(() => run(body(del('a', ref('b')) + del('b', ref('a')))))).toBe('malformed');
+    expect(codeOf(() => run(body(del('a', ref('b')) + del('b', ref('a')))))).toBe('malformedTrackedChanges');
   });
 
   it('refuses a change region that fans out to the same regions over and over', () => {
     const regs = Array.from({ length: 40 }, (_, i) => del(i === 0 ? 'a' : `r${i}`, i === 39 ? 'end' : `${ref(`r${i + 1}`)}${ref(`r${i + 1}`)}`)).join('');
-    expect(codeOf(() => run(body(regs)))).toBe('malformed');
+    expect(codeOf(() => run(body(regs)))).toBe('malformedTrackedChanges');
   });
 
   it('does not list the tracked-changes block as body text', () => {

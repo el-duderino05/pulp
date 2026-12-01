@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-import { unzipSync } from 'fflate';
+// ODT (OpenDocument text) importer for the Milestone 1a import test. Test bench, not wired into the app.
+// Hostile-input limits live in ./limits.ts.
+import { Inflate } from 'fflate';
 import type { PulpNode } from '../../src/markdown';
 import { addRun, addText, bit, finishRuns, plainOf, QUOTE_NAME } from './common';
 import { DEFAULT_LIMITS, ImportError, type ImportResult, type Limits, type ReportItem } from './types';
@@ -10,29 +12,94 @@ const PARTS = new Set(['content.xml', 'styles.xml', 'META-INF/manifest.xml']);
 const IGNORED = new Set(['text:tracked-changes', 'office:forms', 'office:annotation', 'text:note', 'draw:enhanced-geometry']);
 const SHAPES = new Set(['draw:custom-shape', 'draw:g', 'draw:rect', 'draw:ellipse', 'draw:line', 'draw:polygon', 'draw:path', 'draw:caption']);
 
+const tooLarge = (limit: keyof Limits) => new ImportError('tooLarge', `over the ${limit} limit`, limit);
+
+/** Fixed bytes fed to the inflater at a time, so output is counted (and refused) as it grows. */
+const CHUNK = 1024;
+
+/**
+ * Unpacks the zip without trusting any size it declares: every entry is inflated through a counter
+ * that stops at the limits in ./limits. Only PARTS are kept; the rest are counted, then dropped.
+ */
 function unpack(bytes: Uint8Array, limits: Limits): Record<string, Uint8Array> {
   if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new ImportError('notAZip');
-  let entries = 0;
-  let declared = 0;
-  let files: Record<string, Uint8Array>;
-  try {
-    files = unzipSync(bytes, {
-      // The filter sees every entry before anything is inflated, so a zip bomb is refused by its declared sizes.
-      filter: (f) => {
-        if (++entries > limits.maxEntries) throw new ImportError('tooLarge', 'too many entries');
-        declared += f.originalSize;
-        if (declared > limits.maxUncompressedBytes) throw new ImportError('tooLarge', 'declared size too large');
-        return PARTS.has(f.name);
-      },
-    });
-  } catch (e) {
-    if (e instanceof ImportError) throw e;
-    throw new ImportError('malformed', 'unreadable zip');
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (o: number) => (o + 2 <= bytes.length ? v.getUint16(o, true) : bad('truncated zip'));
+  const u32 = (o: number) => (o + 4 <= bytes.length ? v.getUint32(o, true) : bad('truncated zip'));
+
+  // End of central directory: the last 22+ bytes (a comment of up to 64 KB may follow it).
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) {
+    if (v.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
   }
-  // shortcut: a lying header is caught only by fflate's own size checks, plus this total on what was inflated.
-  const actual = Object.values(files).reduce((n, f) => n + f.length, 0);
-  if (actual > limits.maxUncompressedBytes) throw new ImportError('tooLarge', 'inflated size too large');
+  if (eocd < 0) bad('no central directory');
+  const count = u16(eocd + 10);
+  const cdOffset = u32(eocd + 16);
+  if (count === 0xffff || cdOffset === 0xffffffff) bad('zip64 is not supported');
+  if (count > limits.maxEntries) throw tooLarge('maxEntries');
+
+  const files: Record<string, Uint8Array> = {};
+  let total = 0;
+  let at = cdOffset;
+  for (let n = 0; n < count; n++) {
+    if (u32(at) !== 0x02014b50) bad('bad central directory');
+    const flags = u16(at + 8);
+    const method = u16(at + 10);
+    const size = u32(at + 20); // compressed size: only used to find the data, and checked against the file
+    const nameLen = u16(at + 28);
+    const local = u32(at + 42);
+    const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + u16(at + 30) + u16(at + 32);
+    if (flags & 1) throw new ImportError('encrypted');
+    if (u32(local) !== 0x04034b50) bad('bad local header');
+    const start = local + 30 + u16(local + 26) + u16(local + 28);
+    if (size === 0xffffffff || start + size > bytes.length) bad('entry runs past the end of the file');
+    const data = bytes.subarray(start, start + size);
+
+    const keep = PARTS.has(name);
+    const out: Uint8Array[] = [];
+    let produced = 0;
+    let consumed = 0;
+    const take = (chunk: Uint8Array) => {
+      produced += chunk.length;
+      total += chunk.length;
+      if (total > limits.maxUncompressedBytes) throw tooLarge('maxUncompressedBytes');
+      if (produced > limits.ratioCheckAfterBytes && produced > limits.maxCompressionRatio * Math.max(consumed, 1)) throw tooLarge('maxCompressionRatio');
+      if (keep) out.push(chunk);
+    };
+    if (method === 0) {
+      consumed = data.length;
+      take(data);
+    } else if (method === 8) {
+      const inflater = new Inflate((chunk) => take(chunk));
+      try {
+        for (let i = 0; i < data.length; i += CHUNK) {
+          consumed = Math.min(i + CHUNK, data.length);
+          inflater.push(data.subarray(i, consumed), consumed === data.length);
+        }
+      } catch (e) {
+        if (e instanceof ImportError) throw e;
+        bad(`entry ${name} is not valid deflate data`);
+      }
+    } else bad(`entry ${name} uses an unsupported compression method`);
+    if (keep) {
+      const whole = new Uint8Array(produced);
+      let o = 0;
+      for (const c of out) {
+        whole.set(c, o);
+        o += c.length;
+      }
+      files[name] = whole;
+    }
+  }
   return files;
+}
+
+function bad(why: string): never {
+  throw new ImportError('malformed', why);
 }
 
 /** ODF never needs a DOCTYPE, so one (and so any ENTITY) is refused before the parser sees it. */
@@ -42,13 +109,16 @@ function xmlText(bytes: Uint8Array, part: string): string {
   return s;
 }
 
-function parseXml(text: string, part: string, maxDepth: number): Document {
+function parseXml(text: string, part: string, limits: Limits): Document {
   const xml = new DOMParser().parseFromString(text, 'application/xml');
   if (xml.getElementsByTagName('parsererror').length > 0 || !xml.documentElement) throw new ImportError('malformed', `${part} is not well-formed`);
   // Iterative, so a hostile depth cannot overflow the stack here.
+  // shortcut: counted after the parser has built the tree, which the total-size limit keeps bounded.
   const stack: [Element, number][] = [[xml.documentElement, 1]];
+  let elements = 0;
   for (let top = stack.pop(); top; top = stack.pop()) {
-    if (top[1] > maxDepth) throw new ImportError('malformed', 'XML nested too deeply');
+    if (top[1] > limits.maxXmlDepth) throw new ImportError('malformed', 'XML nested too deeply');
+    if (++elements > limits.maxXmlElements) throw tooLarge('maxXmlElements');
     for (const c of Array.from(top[0].children)) stack.push([c, top[1] + 1]);
   }
   return xml;
@@ -65,6 +135,8 @@ interface State {
   listStyles: Map<string, Element>;
   regions: Map<string, { kind: 'insertion' | 'deletion'; el: Element }>;
   expanded: Set<string>;
+  open: string[]; // deletion regions being expanded, innermost last
+  limits: Limits;
   report: ReportItem[];
   quotes: WeakSet<PulpNode>;
   after: PulpNode[]; // blocks that go right after the paragraph being built (text boxes)
@@ -203,15 +275,20 @@ function change(e: Element, props: Props, runs: PulpNode[], st: State): void {
     if (e.tagName === 'text:change-start') st.skipped.push({ item: addReport(st, { kind: 'trackedChange', detail: '', treatment: 'lost' }), text: '' });
     else if (e.tagName === 'text:change-end') finishInsertion(st);
   } else if (e.tagName !== 'text:change-end') {
-    // A region is expanded once: a repeat means it refers back to itself, or fans out without end.
-    if (st.expanded.has(id)) throw new ImportError('malformed', 'tracked change refers to itself');
+    // A deletion inside one being expanded is a loop; a region used twice fans out without end;
+    // too deep a chain would run out of stack. All three refuse the file: it is not repaired.
+    if (st.open.includes(id)) throw new ImportError('malformedTrackedChanges', 'tracked change refers to itself');
+    if (st.expanded.has(id)) throw new ImportError('malformedTrackedChanges', 'tracked change used more than once');
+    if (st.open.length >= st.limits.maxTrackedChangeDepth) throw new ImportError('malformedTrackedChanges', 'tracked changes nested too deeply');
     st.expanded.add(id);
+    st.open.push(id);
     // D5: deleted text is the original text, so it goes back where it was.
     const deleted: PulpNode[] = [];
     Array.from(region.el.getElementsByTagName('text:p')).forEach((p, i) => {
       if (i > 0) addText(deleted, ' ', 0);
       inline(p, props, deleted, st);
     });
+    st.open.pop();
     for (const d of deleted) addRun(runs, d);
     addReport(st, { kind: 'trackedChange', detail: `deletion: ${plainOf(deleted).trim()} (original text kept)`, treatment: 'degraded' });
   }
@@ -360,13 +437,13 @@ export function importOdt(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
   if (manifest && xmlText(manifest, 'manifest.xml').includes('manifest:encryption-data')) throw new ImportError('encrypted');
   const content = files['content.xml'];
   if (!content) throw new ImportError('malformed', 'no content.xml');
-  const xml = parseXml(xmlText(content, 'content.xml'), 'content.xml', limits.maxDepth);
+  const xml = parseXml(xmlText(content, 'content.xml'), 'content.xml', limits);
   const text = xml.getElementsByTagName('office:text')[0];
   if (!text) throw new ImportError('malformed', 'no office:text');
 
-  const st: State = { styles: new Map(), listStyles: new Map(), regions: new Map(), expanded: new Set(), report: [], quotes: new WeakSet(), after: [], objs: false, skipped: [] };
+  const st: State = { styles: new Map(), listStyles: new Map(), regions: new Map(), expanded: new Set(), open: [], limits, report: [], quotes: new WeakSet(), after: [], objs: false, skipped: [] };
   // styles.xml first, so an automatic style in content.xml wins over a named one with the same name.
-  const docs = [files['styles.xml'] && parseXml(xmlText(files['styles.xml'], 'styles.xml'), 'styles.xml', limits.maxDepth), xml];
+  const docs = [files['styles.xml'] && parseXml(xmlText(files['styles.xml'], 'styles.xml'), 'styles.xml', limits), xml];
   for (const d of docs) {
     if (!d) continue;
     for (const s of Array.from(d.getElementsByTagName('style:style'))) {

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+// RTF importer for the Milestone 1a import test. Test bench, not wired into the app.
+// Hostile-input limits live in ./limits.ts.
 import type { PulpNode } from '../../src/markdown';
 import { addText, bit, finishRuns, QUOTE_NAME } from './common';
 import { DEFAULT_LIMITS, ImportError, type ImportResult, type Limits, type ReportItem } from './types';
@@ -99,6 +101,7 @@ interface OpenList {
 }
 
 export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): ImportResult {
+  if (bytes.length > limits.maxUncompressedBytes) throw new ImportError('tooLarge', 'RTF file too large', 'maxUncompressedBytes');
   const head = String.fromCharCode(...bytes.subarray(0, 5));
   if (head !== '{\\rtf') throw new ImportError('malformed', 'missing {\\rtf header');
 
@@ -206,7 +209,7 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
       top = { level: info.level, key: info.key, kind: info.kind, node };
       listStack.push(top);
       // Each list level is a list and a list item, so a document that deep is refused (as for groups and XML).
-      if (listStack.length * 2 > limits.maxDepth) throw new ImportError('malformed', 'lists nested too deeply');
+      if (listStack.length * 2 > limits.maxRtfGroupDepth) throw new ImportError('malformed', 'lists nested too deeply');
     }
     const item: PulpNode = { type: 'listItem', content: [paragraph] };
     top.node.content?.push(item);
@@ -258,7 +261,7 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
     if (c === 0x7b) {
       flush();
       preamble = false;
-      if (stack.length >= limits.maxDepth) throw new ImportError('malformed', 'groups nested too deeply');
+      if (stack.length >= limits.maxRtfGroupDepth) throw new ImportError('malformed', 'groups nested too deeply');
       stack.push(cur);
       cur = { ...cur };
     } else if (c === 0x7d) {
@@ -287,6 +290,14 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
         if (bytes[i + 1] === 0x20) i++; // the one delimiter space belongs to the control word
         const value = num === '' || num === '-' ? undefined : parseInt(num, 10);
         const on = value !== 0;
+        if (word === 'bin') {
+          // inN: N raw bytes follow, which may hold braces or backslashes, so they are skipped unread.
+          if (num === '' || num.startsWith('-')) throw new ImportError('malformed', '\bin without a length');
+          if (num.length > 12 || value! > limits.maxUncompressedBytes) throw new ImportError('tooLarge', '\bin data too large', 'maxUncompressedBytes');
+          if (i + value! >= bytes.length) throw new ImportError('malformed', '\bin data runs past the end of the file');
+          i += value!;
+          continue;
+        }
 
         // Definitions come first: they are read even inside the groups that are otherwise skipped.
         if (stack.length === 1 && word === 'ansicpg' && value !== undefined) ansi = value;
