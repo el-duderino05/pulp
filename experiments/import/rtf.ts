@@ -209,7 +209,7 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
       top = { level: info.level, key: info.key, kind: info.kind, node };
       listStack.push(top);
       // Each list level is a list and a list item, so a document that deep is refused (as for groups and XML).
-      if (listStack.length * 2 > limits.maxRtfGroupDepth) throw new ImportError('malformed', 'lists nested too deeply');
+      if (listStack.length * 2 > limits.maxRtfGroupDepth) throw new ImportError('malformed', 'lists nested too deeply', 'maxRtfGroupDepth');
     }
     const item: PulpNode = { type: 'listItem', content: [paragraph] };
     top.node.content?.push(item);
@@ -261,7 +261,7 @@ export function importRtf(bytes: Uint8Array, limits: Limits = DEFAULT_LIMITS): I
     if (c === 0x7b) {
       flush();
       preamble = false;
-      if (stack.length >= limits.maxRtfGroupDepth) throw new ImportError('malformed', 'groups nested too deeply');
+      if (stack.length >= limits.maxRtfGroupDepth) throw new ImportError('malformed', 'groups nested too deeply', 'maxRtfGroupDepth');
       stack.push(cur);
       cur = { ...cur };
     } else if (c === 0x7d) {

@@ -109,7 +109,28 @@ function xmlText(bytes: Uint8Array, part: string): string {
   return s;
 }
 
+/**
+ * Refuses hostile nesting before the parser sees it: the DOM parser stalls on very deep input.
+ * shortcut: counts tags in the raw text, so a `<` inside a comment or CDATA can miscount;
+ * the exact check runs again on the parsed tree below.
+ */
+function checkRawDepth(text: string, limit: number): void {
+  let depth = 0;
+  for (let i = text.indexOf('<'); i >= 0; i = text.indexOf('<', i + 1)) {
+    const next = text.charCodeAt(i + 1);
+    if (next === 0x2f) depth--; // </
+    else if (next !== 0x21 && next !== 0x3f) {
+      // an opening tag, unless it closes itself (<a/>); <! and <? never nest
+      const end = text.indexOf('>', i);
+      if (end < 0) return; // the parser reports the broken tag
+      if (text.charCodeAt(end - 1) !== 0x2f && ++depth > limit) throw new ImportError('malformed', 'XML nested too deeply', 'maxXmlDepth');
+      i = end;
+    }
+  }
+}
+
 function parseXml(text: string, part: string, limits: Limits): Document {
+  checkRawDepth(text, limits.maxXmlDepth);
   const xml = new DOMParser().parseFromString(text, 'application/xml');
   if (xml.getElementsByTagName('parsererror').length > 0 || !xml.documentElement) throw new ImportError('malformed', `${part} is not well-formed`);
   // Iterative, so a hostile depth cannot overflow the stack here.
@@ -117,7 +138,7 @@ function parseXml(text: string, part: string, limits: Limits): Document {
   const stack: [Element, number][] = [[xml.documentElement, 1]];
   let elements = 0;
   for (let top = stack.pop(); top; top = stack.pop()) {
-    if (top[1] > limits.maxXmlDepth) throw new ImportError('malformed', 'XML nested too deeply');
+    if (top[1] > limits.maxXmlDepth) throw new ImportError('malformed', 'XML nested too deeply', 'maxXmlDepth');
     if (++elements > limits.maxXmlElements) throw tooLarge('maxXmlElements');
     for (const c of Array.from(top[0].children)) stack.push([c, top[1] + 1]);
   }
@@ -279,7 +300,7 @@ function change(e: Element, props: Props, runs: PulpNode[], st: State): void {
     // too deep a chain would run out of stack. All three refuse the file: it is not repaired.
     if (st.open.includes(id)) throw new ImportError('malformedTrackedChanges', 'tracked change refers to itself');
     if (st.expanded.has(id)) throw new ImportError('malformedTrackedChanges', 'tracked change used more than once');
-    if (st.open.length >= st.limits.maxTrackedChangeDepth) throw new ImportError('malformedTrackedChanges', 'tracked changes nested too deeply');
+    if (st.open.length >= st.limits.maxTrackedChangeDepth) throw new ImportError('malformedTrackedChanges', 'tracked changes nested too deeply', 'maxTrackedChangeDepth');
     st.expanded.add(id);
     st.open.push(id);
     // D5: deleted text is the original text, so it goes back where it was.

@@ -110,7 +110,13 @@ describe('hostile ODT: zip', { timeout: TEST_TIMEOUT_MS }, () => {
 describe('hostile ODT: XML', { timeout: TEST_TIMEOUT_MS }, () => {
   it('refuses XML nested deeper than 256', async () => {
     const deep = '<text:span>'.repeat(300) + 'x' + '</text:span>'.repeat(300);
-    expect(await runHostile('odt', odt({ 'content.xml': content(`<text:p>${deep}</text:p>`) }))).toMatchObject({ ok: false, code: 'malformed' });
+    expect(await runHostile('odt', odt({ 'content.xml': content(`<text:p>${deep}</text:p>`) }))).toMatchObject({ ok: false, code: 'malformed', limit: 'maxXmlDepth' });
+  });
+
+  it('refuses XML nested 100,000 deep with a typed error, not a crash', async () => {
+    // Short tags keep the part under 1 MB, so the ratio limit cannot refuse it first.
+    const deep = '<a>'.repeat(100_000) + 'x' + '</a>'.repeat(100_000);
+    expect(await runHostile('odt', odt({ 'content.xml': content(`<text:p>${deep}</text:p>`) }))).toMatchObject({ ok: false, code: 'malformed', limit: 'maxXmlDepth' });
   });
 
   it('accepts XML nested 200 deep', async () => {
@@ -135,8 +141,12 @@ describe('hostile ODT: tracked changes', { timeout: TEST_TIMEOUT_MS }, () => {
     expect(await runHostile('odt', odt({ 'content.xml': content(xml) }))).toMatchObject({ ok: false, code: 'malformedTrackedChanges' });
   });
 
-  it('refuses deletions nested more than 64 deep', async () => {
-    expect(await runHostile('odt', odt({ 'content.xml': content(chain(70)) }))).toMatchObject({ ok: false, code: 'malformedTrackedChanges' });
+  it('refuses deletions nested 65 deep and names the limit', async () => {
+    expect(await runHostile('odt', odt({ 'content.xml': content(chain(65)) }))).toMatchObject({ ok: false, code: 'malformedTrackedChanges', limit: 'maxTrackedChangeDepth' });
+  });
+
+  it('accepts deletions nested exactly 64 deep', async () => {
+    expect(await runHostile('odt', odt({ 'content.xml': content(chain(64)) }))).toEqual({ ok: true, blocks: 1 });
   });
 
   it('refuses a 20,000-deep chain with a typed error, not a stack overflow', async () => {
@@ -150,7 +160,7 @@ describe('hostile ODT: tracked changes', { timeout: TEST_TIMEOUT_MS }, () => {
 
 describe('hostile RTF', { timeout: TEST_TIMEOUT_MS }, () => {
   it('refuses groups nested deeper than 256', async () => {
-    expect(await runHostile('rtf', rtf(`{\\rtf1 ${'{'.repeat(300)}x${'}'.repeat(300)}}`))).toMatchObject({ ok: false, code: 'malformed' });
+    expect(await runHostile('rtf', rtf(`{\\rtf1 ${'{'.repeat(300)}x${'}'.repeat(300)}}`))).toMatchObject({ ok: false, code: 'malformed', limit: 'maxRtfGroupDepth' });
   });
 
   it('accepts groups nested 200 deep', async () => {
