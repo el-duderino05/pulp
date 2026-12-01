@@ -20,6 +20,9 @@ export const en = {
   'report.recreated': 'Pulp recreated missing folders: {list}.',
   'trash.confirmDelete': 'Delete "{title}" from Pulp? It goes to your computer\'s trash.',
   'trash.confirmEmpty': "Delete all {n} item(s) in this trash? They go to your computer's trash.",
+  // Android has no system trash, so deleting from Pulp's trash there is final.
+  'trash.confirmDeleteAndroid': 'Delete "{title}" for good? This can\'t be undone.',
+  'trash.confirmEmptyAndroid': "Delete all {n} item(s) in this trash for good? This can't be undone.",
   'setup.title': 'Welcome to Pulp',
   'setup.intro': 'Two quick things and you can start writing.',
   'setup.name': 'Your name',

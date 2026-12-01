@@ -158,3 +158,17 @@ it('a non-project folder gets a friendly message', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Open a folder…' }));
   expect((await screen.findByRole('alert')).textContent).toBe(t('error.NotAProject'));
 });
+
+it('on Android the library trash says deletion is final', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36');
+  try {
+    const entry = { entryId: 'e1', projectId: 'p1', name: 'Old novel', deletedAt: '2026-11-14T10:00:00Z' };
+    mock({ list_library_trash: [entry] });
+    render(<LibraryTrash onBack={vi.fn()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete forever…' }));
+    expect(within(screen.getByRole('dialog')).getByText(t('trash.confirmDeleteAndroid', { title: 'Old novel' }))).toBeTruthy();
+    expect(screen.queryByText(/computer's trash/)).toBeNull();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
