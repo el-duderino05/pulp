@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Milestone 1a technical test: spell-check engine
 
-Date: 2026-11-29. Plan 4, Part A. Status: measured; the verdict goes back to Gonçalo (see "Verdict").
+Date: 2026-11-29. Plan 4, Part A. Status: measured; decided by Gonçalo on 2026-11-29: spell-check runs in Rust (see "Decision").
 
 ## Summary in plain language
 
@@ -167,6 +167,10 @@ What the decision needs. The numbers point to Rust: it passes everything except 
 - keep it and accept that the Portuguese (Portugal) dictionary will let that one misspelling through, or fix it with a small Pulp-side exception list.
 
 Neither option changes the speed result. The rules and the check were not edited after the numbers came in.
+
+### Decision
+
+On 2026-11-29 Gonçalo decided that spell-check runs in Rust (spellbook, reached through a Tauri command). The `pasteis` entry is left as a known limit of the Portuguese (Portugal) dictionary for now; whether to drop it from the check or add a Pulp-side exception is still open. The thresholds themselves are still the ones proposed in the plan.
 
 ## 7. Limits of this test
 
