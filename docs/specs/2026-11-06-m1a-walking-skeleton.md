@@ -1,6 +1,6 @@
 # Milestone 1a — Walking Skeleton: Detailed Spec
 
-**Status:** Draft for review · **Date:** 2026-11-06 · **Parent:** `docs/specs/pulp-master-design.md` (v8.1), §25 row 1a
+**Status:** Complete (2026-12-01). Only carry-over: decision D4, the Android phone run (see `docs/android-phone-test.md`) · **Date:** 2026-11-06 · **Parent:** `docs/specs/pulp-master-design.md` (v8.1), §25 row 1a
 
 Goal: a Pulp you can write in. One Library, projects with a tree of folders and prose documents, an editor with Write/Revise shells, autosave, snapshots and trash, all on the file foundations that every later milestone depends on.
 
@@ -14,9 +14,9 @@ This spec only adds what the master spec leaves open for 1a: architecture, exact
 |---|---|---|---|
 | **1. Setup and core file engine** | Dev environment, repository and community files, CI, and the Rust `pulp-core` library: IDs, text and file-name rules, storage, versions, headers, manifest, Library, projects, reconcile rules, item operations, snapshots, operation groups, trash | — | Done |
 | **2. Pulp Markdown** | The written Pulp Markdown definition (prose subset for 1a) and the TypeScript converter between editor and Markdown body, with the round-trip test suite | Plan 1 (header handled by core) | Done |
-| **3a. App plumbing and screens** | Tauri commands over `pulp-core` (the core boundary), command registry, first launch, Library screen, project screen with the tree (add folders and documents, rename, reorder, trash), project and Library trash views (restore, permanent deletion), the read-only refusal for `TooNew` projects, reports for reconcile results (found, missing, duplicates). Documents open in a simple placeholder pane. | Plan 1 | — |
-| **3b. Writing** | The editor (TipTap, matching `pulpSchema`, with a schema-match test) with Write/Revise shells, open and save through Plan 2's converter, protected display of raw blocks, autosave wiring and save-failure warnings, snapshot timer, named snapshots, snapshot restore, and a new project opening straight into its first document, "Chapter 1", cursor ready | Plans 2 and 3a | — |
-| **4. Technical tests** | Spell-check speed (JavaScript vs Rust), ODT/RTF import quality, Android open-and-save | Plan 1 | A, B done; Part C Task 7 done; Task 8 waiting on D4 |
+| **3a. App plumbing and screens** | Tauri commands over `pulp-core` (the core boundary), command registry, first launch, Library screen, project screen with the tree (add folders and documents, rename, reorder, trash), project and Library trash views (restore, permanent deletion), the read-only refusal for `TooNew` projects, reports for reconcile results (found, missing, duplicates). Documents open in a simple placeholder pane. | Plan 1 | Done |
+| **3b. Writing** | The editor (TipTap, matching `pulpSchema`, with a schema-match test) with Write/Revise shells, open and save through Plan 2's converter, protected display of raw blocks, autosave wiring and save-failure warnings, snapshot timer, named snapshots, snapshot restore, and a new project opening straight into its first document, "Chapter 1", cursor ready | Plans 2 and 3a | Done |
+| **4. Technical tests** | Spell-check speed (JavaScript vs Rust), ODT/RTF import quality, Android open-and-save | Plan 1 | Done. Spell-check: Rust; import: passes without Pandoc, hardened against malformed files; Android: core compiles, phone run pending D4 |
 
 Plan 3 is split so that 3a gives a clickable app early and each pull request stays reviewable. Before 3a's step-by-step plan is written, simple mockups of the first-launch, Library, project and editor screens are approved by the owner, so the layout is settled before it is built; questions the specs leave open go to the owner.
 

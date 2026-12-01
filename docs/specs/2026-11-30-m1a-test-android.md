@@ -98,3 +98,5 @@ Still to do before Pulp ships on Android: the confirmation wording says the item
 ## Waiting on Gonçalo
 
 Decision D4: install Android Studio and use a phone or an emulator? If yes, Task 8 runs the app and this test on a device. If no, this document is the final result for Part C.
+
+Step-by-step instructions for the phone run, if D4 is yes: [Running Pulp's open-and-save test on an Android phone](../android-phone-test.md).
