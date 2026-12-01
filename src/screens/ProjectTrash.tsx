@@ -8,6 +8,7 @@ import { friendlyMessage } from '../app/errors';
 import { formatWhen } from '../app/format';
 import ErrorBanner from '../components/ErrorBanner';
 import { t } from '../i18n/en';
+import { isAndroid } from '../app/platform';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { FolderIcon, TrashIcon } from '../components/Icons';
 import Tree from '../components/Tree';
@@ -112,7 +113,7 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
         <ConfirmDialog
           danger
           title={pending.kind === 'one' ? t('trash.deleteForever') : t('trash.emptyButton')}
-          message={pending.kind === 'one' ? t('trash.confirmDelete', { title: pending.row.title }) : t('trash.confirmEmpty', { n: rows.length })}
+          message={pending.kind === 'one' ? t(isAndroid() ? 'trash.confirmDeleteAndroid' : 'trash.confirmDelete', { title: pending.row.title }) : t(isAndroid() ? 'trash.confirmEmptyAndroid' : 'trash.confirmEmpty', { n: rows.length })}
           confirmLabel={t('common.delete')}
           onConfirm={confirm}
           onCancel={() => setPending(null)}

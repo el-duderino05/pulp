@@ -90,3 +90,22 @@ it('a failed load shows the error, not the empty message', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('boom');
   expect(screen.queryByText(t('trash.empty'))).toBeNull();
 });
+
+it('on Android the confirmations say deletion is final, not that it goes to the computer trash', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36');
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<ProjectTrash project="p1" name="The Harbour" onBack={vi.fn()} />);
+    await screen.findByText('Chapter 9');
+    await user.click(screen.getAllByRole('button', { name: t('trash.deleteForever') })[0]);
+    expect(screen.getByText(t('trash.confirmDeleteAndroid', { title: 'Chapter 9' }))).toBeTruthy();
+    expect(screen.queryByText(/computer's trash/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('common.cancel') }));
+    await user.click(screen.getByRole('button', { name: t('trash.emptyButton') }));
+    expect(screen.getByText(t('trash.confirmEmptyAndroid', { n: 2 }))).toBeTruthy();
+    expect(screen.queryByText(/computer's trash/)).toBeNull();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
