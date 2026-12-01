@@ -3,6 +3,8 @@ mod device;
 mod error;
 mod library_cmds;
 mod project_cmds;
+#[cfg(feature = "spell-spike")]
+mod spell_spike;
 mod state;
 mod sync;
 
@@ -11,7 +13,18 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Spike only: with PULP_SPIKE_BENCH=1 the window opens the spell-check benchmark page.
+    #[cfg(feature = "spell-spike")]
+    let builder = builder.on_page_load(|webview, payload| {
+        if std::env::var_os("PULP_SPIKE_BENCH").is_some()
+            && payload.event() == tauri::webview::PageLoadEvent::Finished
+            && !payload.url().path().contains("bench")
+        {
+            let _ = webview.eval("location.replace('/experiments/spellcheck/bench.html')");
+        }
+    });
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -23,6 +36,8 @@ pub fn run() {
                 projects: Default::default(),
                 opening: Default::default(),
             });
+            #[cfg(feature = "spell-spike")]
+            app.manage(spell_spike::SpellState::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -56,6 +71,14 @@ pub fn run() {
             project_cmds::take_snapshot,
             project_cmds::list_snapshots,
             project_cmds::restore_snapshot,
+            #[cfg(feature = "spell-spike")]
+            spell_spike::spike_spell_load,
+            #[cfg(feature = "spell-spike")]
+            spell_spike::spike_spell_check,
+            #[cfg(feature = "spell-spike")]
+            spell_spike::spike_spell_suggest,
+            #[cfg(feature = "spell-spike")]
+            spell_spike::spike_write_results,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
