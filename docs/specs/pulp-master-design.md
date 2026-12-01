@@ -536,6 +536,7 @@ Drag files onto any folder in the tree (for example *Project Z › Act 2*) or in
 - **Import report:** every import ends with a short list of anything not carried over (for example FDX revision colours, DOCX text boxes).
 - **Tracked changes in DOCX:** converted into comments ("Prof. Silva suggests: '…' → '…'"), so nothing is lost or silently accepted. Before comments exist (Milestone 2), the original text is imported and the import report lists the tracked changes.
 - Import quality for ODT and RTF without Pandoc is tested in Milestone 1a. If it isn't good enough, that format moves to the Pandoc add-on.
+- **Known limitation, ODT from Word (decided 2026-12-01):** Word removes tracked changes when it saves as ODT, before Pulp sees the file, so the ODT reader cannot report them. DOCX import above is the real fix; the ODT import report says that Word may already have removed tracked changes. See `docs/specs/2026-11-30-m1a-test-odt-rtf-import.md`.
 
 ### 15.2 Export item (send one item out quickly)
 
