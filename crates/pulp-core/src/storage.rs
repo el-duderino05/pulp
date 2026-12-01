@@ -176,7 +176,8 @@ pub trait Storage {
     /// left alone and an error is returned.
     fn remove_dir(&self, p: &RelPath) -> Result<(), StorageError>;
     fn exists(&self, p: &RelPath) -> bool;
-    /// Moves a file or a whole folder to the operating system's trash.
+    /// Moves a file or a whole folder to the operating system's trash. On Android
+    /// there is no such trash, so the item is deleted permanently.
     fn discard(&self, p: &RelPath) -> Result<(), StorageError>;
 }
 
@@ -439,6 +440,15 @@ impl Storage for FsStorage {
         self.resolve(p).map(|path| path.exists()).unwrap_or(false)
     }
 
+    // Android has no OS trash the `trash` crate can use, so the item is deleted for
+    // good. Callers that discard Pulp's own trash entries (trash.rs, library_trash.rs)
+    // keep no other copy, so on Android those deletions cannot be undone.
+    #[cfg(target_os = "android")]
+    fn discard(&self, p: &RelPath) -> Result<(), StorageError> {
+        remove_permanently(&self.resolve(p)?).map_err(|e| Self::map_io(p, &e))
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn discard(&self, p: &RelPath) -> Result<(), StorageError> {
         let path = self.resolve(p)?;
         #[allow(unused_mut)]
@@ -458,12 +468,47 @@ impl Storage for FsStorage {
     }
 }
 
+/// Deletes a file or a whole folder for good (the Android stand-in for the OS trash).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn remove_permanently(path: &std::path::Path) -> std::io::Result<()> {
+    if path.is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::brand::TEMP_SUFFIX;
     use std::cell::Cell;
     use std::time::Duration;
+
+    #[test]
+    fn remove_permanently_removes_a_file_and_a_whole_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.txt");
+        std::fs::write(&f, b"x").unwrap();
+        remove_permanently(&f).unwrap();
+        assert!(!f.exists());
+        let dir = d.path().join("sub");
+        std::fs::create_dir_all(dir.join("in")).unwrap();
+        std::fs::write(dir.join("in/b.txt"), b"y").unwrap();
+        remove_permanently(&dir).unwrap();
+        assert!(!dir.exists());
+    }
+
+    // Runs only on an Android device: there is no OS trash, so discard deletes for good.
+    #[cfg(target_os = "android")]
+    #[test]
+    fn discard_on_android_removes_permanently() {
+        let (_d, s) = tmp();
+        let p = RelPath::new("a.txt").unwrap();
+        s.write_atomic(&p, b"x").unwrap();
+        s.discard(&p).unwrap();
+        assert!(!s.exists(&p));
+    }
 
     fn tmp() -> (tempfile::TempDir, FsStorage) {
         let d = tempfile::tempdir().unwrap();
