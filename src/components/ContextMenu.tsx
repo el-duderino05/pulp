@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
-export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean };
+export type MenuItem = { label: string; onSelect: () => void; danger?: boolean; disabled?: boolean; icon?: ReactNode };
 
 // Rendered inside a `position: relative` parent; Escape or an outside click closes it.
 export default function ContextMenu({ items, onClose }: { items: MenuItem[]; onClose: () => void }) {
@@ -41,7 +41,7 @@ export default function ContextMenu({ items, onClose }: { items: MenuItem[]; onC
               it.onSelect();
             }}
           >
-            {it.label}
+            {it.icon}{it.label}
           </button>
         </li>
       ))}
