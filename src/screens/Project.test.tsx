@@ -10,6 +10,7 @@ import { handleShortcut, registerCommand, runCommand } from '../app/commands';
 import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
+import { expectDesignRules } from '../test/designRules';
 
 type CloseEvent = { preventDefault(): void };
 const win = vi.hoisted(() => ({
@@ -234,7 +235,9 @@ it('shows storage line, trash count, and Library link closes the project', async
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened({ sync: 'OneDrive' })} onBack={onBack} />);
+  await user.click(screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) }));
   expect(screen.getByText('Saved in D:/Pulp/Projects/The Harbour · inside OneDrive')).toBeTruthy();
+  await user.keyboard('{Escape}');
   expect(await screen.findByRole('button', { name: 'Trash · 2' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '‹ Library' }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -820,4 +823,98 @@ it('no automatic snapshot is taken when the save fails', async () => {
   await writeTenMinutes(calls);
   expect(sent(calls, 'save_document').length).toBeGreaterThan(0);
   expect(sent(calls, 'take_snapshot')).toEqual([]);
+});
+
+it('the tree panel is a panel; the name button opens the path popover, Escape closes it and returns focus', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.getByRole('navigation').classList.contains('panel')).toBe(true);
+  expect(document.querySelector('.project-foot')).toBeNull();
+  const name = screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+  expect(name.getAttribute('aria-expanded')).toBe('false');
+  expect(document.body.textContent).not.toContain('D:/Pulp/Projects/The Harbour');
+  await user.click(name);
+  const pop = screen.getByRole('dialog', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+  expect(pop.textContent).toContain('D:/Pulp/Projects/The Harbour');
+  expect(pop.getAttribute('aria-modal')).not.toBe('true');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(name);
+  await user.click(name);
+  await user.click(document.body);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('a cloud icon labelled in sync sits beside the name only when the project is synced', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened({ sync: 'OneDrive' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const icon = screen.getByRole('img', { name: t('project.inSync', { sync: 'OneDrive' }) });
+  expect(icon.querySelector('svg')).not.toBeNull();
+  unmount();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it('the slim bar holds the mode toggle, words, status and the snapshot icon buttons; the old toolbar and footer are gone', async () => {
+  const calls = mock({ list_snapshots: () => [], take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const bar = screen.getByRole('toolbar', { name: t('editor.toolbar') });
+  expect(bar.classList.contains('slim-bar')).toBe(true);
+  expect(within(bar).getByRole('group', { name: t('editor.mode') })).toBeTruthy();
+  expect(bar.textContent).toContain(t('editor.words', { n: 3 }));
+  expect(within(bar).getByRole('status').textContent).toBe(t('editor.saved'));
+  expect(document.querySelector('.toolbar')).toBeNull();
+  expect(document.querySelector('.project-footer')).toBeNull();
+  await user.click(within(bar).getByRole('button', { name: t('snapshot.list') }));
+  await waitFor(() => expect(sent(calls, 'list_snapshots')).toHaveLength(1));
+  await user.click(await screen.findByRole('button', { name: t('common.close') }));
+  await user.click(within(bar).getByRole('button', { name: t('snapshot.save') }));
+  expect(await screen.findByRole('textbox', { name: t('snapshot.nameLabel') })).toBeTruthy();
+});
+
+it('the editor sits in a sheet inside the desk; Write keeps the project-write root and has no tree', async () => {
+  mock();
+  const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const sheet = container.querySelector('.sheet') as HTMLElement;
+  expect(sheet.querySelector('[role="textbox"]')).not.toBeNull();
+  expect(sheet.closest('.desk')).not.toBeNull();
+  expect(container.querySelector('.project-write')).toBeNull();
+  ctrlE();
+  expect(container.querySelector('.project.project-write')).not.toBeNull();
+  expect(screen.queryByRole('tree')).toBeNull();
+});
+
+it('a missing tree item shows a warning icon and its reason as text', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const m = item(t('project.missing'));
+  expect(m.querySelector('svg')).not.toBeNull();
+  expect(m.textContent).toContain(t('project.missingWhy'));
+});
+
+it('the design rules hold in Revise, in Write and with each snapshot dialog open', async () => {
+  mock({ list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }] });
+  const user = userEvent.setup();
+  const { container } = render(<Project opened={opened({ sync: 'OneDrive' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expectDesignRules(container);
+  ctrlShiftS();
+  await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+  expectDesignRules(container);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await act(async () => { await runCommand('snapshot.list'); });
+  await screen.findByRole('dialog');
+  expectDesignRules(container);
+  await user.click(screen.getByRole('button', { name: t('common.close') }));
+  ctrlE();
+  expectDesignRules(container);
 });

@@ -194,10 +194,8 @@ input {
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; }
 .btn { font: inherit; font-size: 14px; font-weight: 500; padding: 0 16px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--hairline); border-radius: 3px; background: var(--sheet); color: var(--ink); cursor: pointer; }
-/* legacy alias: removed when screens migrate (Tasks 4-7) */
-.btn-main, .btn-primary { font-weight: 600; border: none; background: var(--wax); color: var(--on-wax); }
-/* legacy alias: removed when screens migrate (Tasks 4-7) */
-.btn-destructive, .btn-danger, .btn-danger-outline { background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); }
+.btn-main { font-weight: 600; border: none; background: var(--wax); color: var(--on-wax); }
+.btn-destructive { background: var(--sheet); color: var(--ink); border: 1px solid var(--ink); }
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: none; border-radius: 3px; background: transparent; color: inherit; cursor: pointer; }
 .btn-icon:hover { background: var(--teal-tint); }
 .btn:disabled { opacity: 0.5; cursor: default; }
@@ -216,7 +214,6 @@ input {
 .page-body { flex: 1; padding: 40px 48px; display: flex; flex-direction: column; gap: 20px; }
 .page-body h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 28px; }
 .note { margin: 0; font-size: 13px; color: var(--muted); }
-.btn-white { background: var(--sheet); display: inline-flex; align-items: center; gap: 8px; }
 .list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--hairline); border-radius: 10px; background: var(--sheet); }
 .list > li { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--hairline); position: relative; }
 .list > li:last-child { border-bottom: none; }
@@ -249,31 +246,35 @@ input {
 
 /* Project screen */
 .project { display: flex; height: 100vh; background: var(--desk); }
-.project-nav { width: 280px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--hairline); display: flex; flex-direction: column; }
-.project-head { padding: 16px 16px 8px; display: flex; flex-direction: column; gap: 6px; }
-.project-name { font-family: var(--font-doc); font-weight: 600; font-size: 20px; }
-.project-add { display: flex; gap: 6px; padding: 8px 16px 12px; }
-.btn-small { flex: 1; font-size: 13px; font-weight: 500; min-height: 36px; border: 1px solid var(--hairline); border-radius: 6px; background: var(--sheet); color: var(--ink); }
-.btn-small:disabled { opacity: 0.5; }
+.project-nav { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; }
+.project-head { position: relative; padding: 16px 16px 8px; display: flex; flex-direction: column; gap: 4px; }
+.project-title { display: flex; align-items: center; gap: 8px; }
+.sync-icon { display: inline-flex; color: var(--muted); }
+.path-pop { right: auto; left: 16px; top: 100%; width: 240px; box-sizing: border-box; padding: 12px 16px; animation: rise-in var(--fast) var(--ease); }
+.path-pop .note { overflow-wrap: anywhere; line-height: 1.5; }
+.project-name { font-family: var(--font-doc); font-weight: 600; font-size: 17px; background: none; border: none; padding: 0; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-add { display: flex; gap: 8px; padding: 8px 16px 12px; }
+.project-add .btn { flex: 1; padding: 0 8px; }
 .project-tree { flex: 1; overflow: auto; padding: 0 8px; }
 .tree { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tree-wrap { position: relative; }
-.tree-item { display: flex; align-items: center; gap: 8px; padding: 0 8px; min-height: 36px; border-radius: 6px; cursor: pointer; }
+.tree-item { display: flex; align-items: center; gap: 8px; padding: 0 8px; min-height: 36px; border-radius: 3px; cursor: pointer; }
+@media (pointer: coarse) { .tree-item { min-height: 44px; } }
 .tree-item.folder { font-weight: 600; }
 .tree-item.selected { background: var(--teal-tint); font-weight: 500; }
-.tree-item.missing { color: var(--muted); opacity: 0.7; font-style: italic; cursor: default; }
+.tree-item.missing { color: var(--muted); font-style: italic; cursor: default; }
+.tree-why { display: block; font-size: 13px; font-style: normal; }
 .chev { color: var(--muted); width: 12px; }
 .tree-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tree-rename { flex: 1; min-width: 0; font-size: 14px; padding: 0 8px; border: 1px solid var(--teal); border-radius: 4px; background: var(--sheet); color: var(--ink); }
+.tree-rename { flex: 1; min-width: 0; font-size: 14px; padding: 0 8px; border: 1px solid var(--teal); border-radius: 3px; background: var(--sheet); color: var(--ink); }
 .tree-menu { position: absolute; left: 36px; top: 100%; z-index: 10; }
 .tree-menu .menu { position: static; width: 200px; }
-.project-foot { border-top: 1px solid var(--hairline); padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
-.project-foot .note { font-size: 12px; line-height: 1.45; }
+.project-trash, .project-foot { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; } /* .project-foot: Project trash, restyled in Task 8 */
 .trash-link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: none; background: none; font-size: 14px; color: var(--ink); cursor: pointer; }
 .project-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.project-scroll { flex: 1; padding: 40px 0; display: flex; justify-content: center; overflow: auto; }
-.project-scroll article { width: 620px; max-width: 100%; display: flex; flex-direction: column; gap: 18px; }
-.project-scroll h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 30px; }
+.project-scroll { flex: 1; padding: 24px 24px 48px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
+.project-scroll article { box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: 0 1px 3px rgb(from var(--ink) r g b / 8%); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
+.project-scroll h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 28px; }
 .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .doc-text { margin: 0; font-family: var(--font-doc); font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
 .banner-info, .banner-error { margin: 12px 24px 0; padding: 12px 16px; border-radius: 3px; font-size: 14px; line-height: 1.5; display: flex; align-items: flex-start; gap: 12px; }
@@ -300,26 +301,22 @@ input {
 .empty svg { color: var(--muted); }
 .empty p { margin: 0; font-family: var(--font-doc); font-size: 17px; color: var(--ink); text-align: center; }
 .list > li.unavailable .name { font-size: 17px; font-weight: 600; }
-.raw-block { margin: 16px 0; padding: 12px 16px; border: 1px dashed var(--hairline); border-radius: 8px; background: var(--panel); }
+.raw-block { margin: 16px 0; padding: 12px 16px; border: 1px dashed var(--hairline); border-radius: 3px; background: var(--panel); }
 .raw-block-label { margin: 0 0 8px; font-family: var(--font-ui); font-size: 13px; line-height: 1.5; color: var(--muted); }
 .raw-block-text { margin: 0; font-family: ui-monospace, Consolas, monospace; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 
-.editor-body .ProseMirror { outline: none; font-family: var(--font-doc); font-size: 18px; line-height: 1.7; caret-color: var(--teal); min-height: 40vh; }
-.editor-body .ProseMirror p { margin: 0 0 18px; }
+.editor-body .ProseMirror { outline: none; font-family: var(--font-doc); font-size: 18px; line-height: 1.6; caret-color: var(--teal); min-height: 40vh; }
+.editor-body .ProseMirror p { margin: 0 0 16px; }
 
 /* Write and Revise */
-.write-bar { display: flex; align-items: center; gap: 8px; padding: 12px 24px; font-size: 13px; color: var(--muted); }
-.write-bar .back { margin-left: auto; min-width: 36px; }
-.toolbar { display: flex; align-items: center; gap: 12px; padding: 12px 24px; border-bottom: 1px solid var(--hairline); }
-.mode-group { display: inline-flex; border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; }
-.mode-group button { min-height: 40px; min-width: 72px; padding: 0 14px; border: none; background: var(--sheet); color: var(--ink); font-size: 14px; }
-.mode-group button[aria-pressed="true"] { background: var(--teal-tint); font-weight: 600; }
-.btn-tool { min-height: 40px; padding: 0 14px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--sheet); color: var(--ink); font-size: 14px; }
-.btn-tool:disabled { opacity: 0.5; }
-.project-footer { display: flex; justify-content: space-between; padding: 8px 24px; border-top: 1px solid var(--hairline); font-size: 13px; color: var(--muted); }
-.project-write .project-scroll article { width: 640px; }
-.project-write .project-scroll h1 { display: none; } /* the title is in the top bar */
-.project-write .editor-body .ProseMirror { font-size: 20px; line-height: 1.75; }
+.slim-bar { box-sizing: border-box; height: 44px; flex-shrink: 0; padding: 0 24px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.slim-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.mode-group { display: inline-flex; gap: 4px; }
+.mode-group button { min-width: 72px; padding: 0 12px; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
+.mode-group button[aria-pressed="true"] { background: var(--teal-tint); color: var(--ink); font-weight: 600; }
+.project-write .project-scroll h1 { display: none; } /* the title is in the slim bar */
+/* Write: the sheet's shadow and edge fade to the desk colour. */
+.project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 
 /* Paper: grain on the desk and panels, fainter on the sheet. Off in high contrast and when the user turns it off. */
 .desk, .panel { background-image: var(--grain); }

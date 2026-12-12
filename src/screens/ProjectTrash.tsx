@@ -58,7 +58,7 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
 
   return (
     <div className="project">
-      <nav aria-label={t('project.nav')} className="project-nav">
+      <nav aria-label={t('project.nav')} className="project-nav panel">
         <div className="project-head">
           <button type="button" className="back" onClick={onBack}>{t('trash.backToProject')}</button>
           <span className="project-name">{name}</span>
