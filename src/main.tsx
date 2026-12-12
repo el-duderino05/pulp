@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import React from "react";
 import ReactDOM from "react-dom/client";
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/600.css";
+import "@fontsource/atkinson-hyperlegible/400.css";
+import "@fontsource/atkinson-hyperlegible/400-italic.css";
+import "@fontsource/atkinson-hyperlegible/700.css";
 import "@fontsource/gelasio/400.css";
+import "@fontsource/gelasio/400-italic.css";
+import "@fontsource/gelasio/600.css";
 import "@fontsource/gelasio/700.css";
 import "./theme.css";
 import App from "./App";
