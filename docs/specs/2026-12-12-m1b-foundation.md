@@ -1,6 +1,6 @@
 # Milestone 1b — Foundation: Detailed Spec
 
-**Status:** Draft, awaiting owner approval · **Date:** 2026-12-12 · **Parent:** `docs/specs/pulp-master-design.md` (v8.1), §25 row 1b · **Follows:** `docs/specs/2026-11-06-m1a-walking-skeleton.md`
+**Status:** Approved by the owner (2026-12-12) · **Date:** 2026-12-12 · **Parent:** `docs/specs/pulp-master-design.md` (v8.1), §25 row 1b · **Follows:** `docs/specs/2026-11-06-m1a-walking-skeleton.md`
 
 Goal: Pulp becomes an everyday tool. A writer can keep characters, places and notes beside the manuscript, link them from the text, and find anything again. After that come find & replace, writing comfort, files in and out, safety against sync and crashes, and works.
 
@@ -176,7 +176,7 @@ Featuring, POV, story dates, plotlines and "Appears in" (Milestone 2); comments,
 
 ---
 
-## 9. Calls made by the builder of this spec
+## 9. Calls made without the owner (reviewed at approval)
 
 Taken without the owner, open to change on review:
 
