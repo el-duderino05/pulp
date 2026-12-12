@@ -10,7 +10,7 @@ type P = { size?: number; color?: string };
 const make = (Glyph: Icon, defaultColor = 'currentColor') =>
   ({ size = 18, color = defaultColor }: P) => <Glyph size={size} color={color} weight="light" aria-hidden="true" />;
 
-export const FolderIcon = make(Folder, 'var(--accent)');
+export const FolderIcon = make(Folder, 'var(--teal)');
 export const DocumentIcon = make(FileText, 'var(--muted)');
 export const LockIcon = make(Lock, 'var(--muted)');
 export const TrashIcon = make(Trash);

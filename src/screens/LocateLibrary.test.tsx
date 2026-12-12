@@ -5,6 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
 import { t } from '../i18n/en';
+import { expectDesignRules } from '../test/designRules';
 import LocateLibrary from './LocateLibrary';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
@@ -36,4 +37,22 @@ it('locating a non-library shows the friendly message', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Locate…' }));
   expect((await screen.findByRole('alert')).textContent).toBe(t('error.NotALibrary'));
   expect(onDone).not.toHaveBeenCalled();
+});
+
+it('follows the design: desk, sheet, wordmark, one main button', () => {
+  const { container } = render(<LocateLibrary path="E:/Pulp" onDone={vi.fn()} />);
+  expect(container.querySelector('main.desk')).toBeTruthy();
+  expect(container.querySelector('.sheet')).toBeTruthy();
+  expect(container.querySelector('.wordmark')?.textContent).toBe('Pulp');
+  expect(container.querySelectorAll('.btn-main')).toHaveLength(1);
+  expectDesignRules(container);
+});
+
+it('keeps design rules with an error banner showing', async () => {
+  vi.mocked(open).mockResolvedValue('F:/Nope');
+  mockIPC(() => Promise.reject({ code: 'NotALibrary', detail: '' }));
+  const { container } = render(<LocateLibrary path="E:/Pulp" onDone={vi.fn()} />);
+  await userEvent.click(screen.getByRole('button', { name: 'Locate…' }));
+  await screen.findByRole('alert');
+  expectDesignRules(container);
 });

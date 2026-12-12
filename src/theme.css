@@ -182,13 +182,14 @@ input {
   outline-offset: 2px;
 }
 
-.center-screen { min-height: 100vh; box-sizing: border-box; background: var(--desk); font-family: var(--font-ui); color: var(--ink); display: flex; align-items: center; justify-content: center; }
-.card { width: 560px; max-width: 100%; background: var(--sheet); border: 1px solid var(--hairline); border-radius: 12px; padding: 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 28px; }
-.card h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 34px; }
-.card p { margin: 0; }
+.setup-screen { min-height: 100vh; box-sizing: border-box; padding: 24px; font-family: var(--font-ui); color: var(--ink); display: flex; align-items: center; justify-content: center; }
+.setup-sheet { width: 560px; max-width: 100%; border-radius: 2px; padding: 48px; box-sizing: border-box; display: flex; flex-direction: column; gap: 24px; }
+.setup-sheet h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 22px; }
+.setup-sheet p { margin: 0; }
+.wordmark { font-family: var(--font-doc); font-weight: 600; font-size: 28px; color: var(--teal); }
 .field { display: flex; flex-direction: column; gap: 8px; }
-.field label { font-size: 14px; font-weight: 600; }
-.field input { font: inherit; font-size: 15px; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--sheet); color: var(--ink); }
+.field label { font-size: 13px; font-weight: 600; }
+.field input { font: inherit; font-size: 14px; min-height: 36px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--hairline); border-radius: 3px; background: var(--sheet); color: var(--ink); }
 .field .help { font-size: 13px; line-height: 1.5; color: var(--muted); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; }

@@ -21,13 +21,14 @@ export default function LocateLibrary({ path, message, onDone }: { path: string;
   };
 
   return (
-    <main className="center-screen">
-      <div className="card">
+    <main className="desk setup-screen">
+      <div className="sheet setup-sheet">
+        <div className="wordmark">{t('app.name')}</div>
         <h1>{t('locate.title')}</h1>
         <p>{message ?? t('library.missing', { path })}</p>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         <div className="actions">
-          <button type="button" className="btn btn-primary" onClick={() => void locate()}>{t('locate.button')}</button>
+          <button type="button" className="btn btn-main" onClick={() => void locate()}>{t('locate.button')}</button>
         </div>
       </div>
     </main>

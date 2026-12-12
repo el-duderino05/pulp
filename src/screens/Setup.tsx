@@ -40,9 +40,10 @@ export default function Setup({ defaultPath, onDone }: { defaultPath: string; on
   });
 
   return (
-    <main className="center-screen">
-      <form className="card" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+    <main className="desk setup-screen">
+      <form className="sheet setup-sheet" onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <div className="field">
+          <div className="wordmark">{t('app.name')}</div>
           <h1>{t('setup.title')}</h1>
           <p>{t('setup.intro')}</p>
         </div>
@@ -67,7 +68,7 @@ export default function Setup({ defaultPath, onDone }: { defaultPath: string; on
         )}
         <div className="actions">
           <button type="button" className="btn" disabled={busy} onClick={() => void useExisting()}>{t('setup.useExisting')}</button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !author.trim() || !path.trim()}>{t('setup.create')}</button>
+          <button type="submit" className="btn btn-main" disabled={busy || !author.trim() || !path.trim()}>{t('setup.create')}</button>
         </div>
       </form>
     </main>
