@@ -618,7 +618,7 @@ Anything involving layout or combining several documents happens in the Publish 
 
 ### 18.1 Look and feel
 
-- **Themes:** Light / Sepia / Dark, plus a separate high-contrast toggle that works with all three. Themes are content packs.
+- **Themes:** Light / Sepia / Dark, plus a separate high-contrast toggle that works with all three. Themes are content packs. On first launch the theme follows the system's light or dark setting (Light if none). Colours, type, layout and texture are set in `DESIGN.md`.
 - **Full screen:** F11 (Windows, Linux) / Ctrl+Cmd+F (macOS).
 - **Windows:** one project per window; several windows allowed on desktop.
 - **Tablet layout:** same features; the project tree and side panel become slide-out drawers, with larger touch targets.
@@ -864,6 +864,7 @@ Every milestone also updates the user guide (§23) and the always-tested list (�
   - **pre-flight checks** against an audiobook platform's published technical requirements (loudness, peak level, noise floor, file format), as a rules pack;
   - audio encoder licences checked when specified (MP3 and Opus are unencumbered; AAC/M4B needs review).
 - More board templates: flow map
+- Optional corkboard background for boards (1.0 boards are index cards on the desk, see `DESIGN.md` §6.3)
 - Custom story calendars (as a content pack format) for story dates
 - Life events on character profiles, shown on the story timeline
 - Compression of PDF, audio and video assets (likely as an optional add-on, since the tools involved are large)
