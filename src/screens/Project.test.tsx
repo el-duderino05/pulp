@@ -171,7 +171,7 @@ it('notice shows the report counts and details', async () => {
   const report = { ...noReport, found: ['Loose.md'], recreated: ['Notes', 'Extra'] };
   const user = userEvent.setup();
   render(<Project opened={opened({ report })} onBack={vi.fn()} />);
-  const notice = (await screen.findByText(/found 1 document/)).closest('.notice') as HTMLElement;
+  const notice = (await screen.findByText(/found 1 document/)).closest('.banner-info') as HTMLElement;
   expect(notice.textContent).toContain(t('report.found', { n: 1 }));
   expect(notice.textContent).toContain(t('report.recreated', { list: 'Notes, Extra' }));
   expect(notice.textContent).not.toContain('lost their file');
@@ -179,14 +179,14 @@ it('notice shows the report counts and details', async () => {
   await user.click(within(notice).getByRole('button', { name: 'Details' }));
   expect(screen.getByText('Loose.md')).toBeTruthy();
   await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
-  expect(document.querySelector('.notice')).toBeNull();
+  expect(document.querySelector('.banner-info')).toBeNull();
 });
 
 it('no notice when the report is empty', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await screen.findByRole('heading', { name: 'Title d1' });
-  expect(document.querySelector('.notice')).toBeNull();
+  expect(document.querySelector('.banner-info')).toBeNull();
 });
 
 it('body text is shown as text', async () => {

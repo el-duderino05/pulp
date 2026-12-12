@@ -65,7 +65,7 @@ function pairs(t: Tokens, textMin: number, pigMin: number) {
   add("--ink", ["--teal-tint", "--flag-tint"], textMin);
   add("--teal", ["--teal-tint"], textMin);
   add("--on-wax", ["--wax"], textMin);
-  add("--ochre", ["--ochre-tint", "--sheet"], textMin);
+  add("--ochre", ["--ochre-tint", "--sheet", "--teal-tint"], textMin);
   add("--flag", ["--sheet"], textMin);
   for (const p of PIGMENTS) add(p, ["--panel"], pigMin);
   return out.map(([fg, bg, label, min]) => ({ label, min, fg: t[fg], bg: t[bg] }));

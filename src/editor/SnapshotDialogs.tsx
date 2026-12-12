@@ -11,7 +11,7 @@ export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string
   return (
     <div className="scrim" onKeyDown={dialogKeys(onCancel)}>
       <form
-        role="dialog" aria-modal="true" aria-labelledby="snapshot-name-label" className="card dialog"
+        role="dialog" aria-modal="true" aria-labelledby="snapshot-name-label" className="dialog sheet"
         onSubmit={(e) => { e.preventDefault(); if (trimmed) onSave(trimmed); }}
       >
         <h2 id="snapshot-name-label">{t('snapshot.nameLabel')}</h2>
@@ -21,7 +21,7 @@ export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string
         />
         <div className="actions">
           <button type="button" className="btn" onClick={onCancel}>{t('common.cancel')}</button>
-          <button type="submit" className="btn btn-primary" disabled={!trimmed}>{t('snapshot.confirm')}</button>
+          <button type="submit" className="btn btn-main" disabled={!trimmed}>{t('snapshot.confirm')}</button>
         </div>
       </form>
     </div>
@@ -36,7 +36,7 @@ export function SnapshotList({ rows, onRestore, onClose }: {
 }) {
   return (
     <div className="scrim" onKeyDown={dialogKeys(onClose)}>
-      <div role="dialog" aria-modal="true" aria-labelledby="snapshot-list-title" className="card dialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="snapshot-list-title" className="dialog sheet">
         <h2 id="snapshot-list-title">{t('snapshot.list')}</h2>
         {rows.length === 0 ? <p>{t('snapshot.empty')}</p> : (
           <ul className="snapshot-list">

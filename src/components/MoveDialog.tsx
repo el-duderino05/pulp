@@ -15,7 +15,7 @@ export default function MoveDialog(p: {
 }) {
   return (
     <div className="scrim" onKeyDown={dialogKeys(p.onCancel)}>
-      <div role="dialog" aria-modal="true" aria-labelledby="move-title" className="card dialog">
+      <div role="dialog" aria-modal="true" aria-labelledby="move-title" className="dialog sheet">
         <h2 id="move-title">{t('move.title')}</h2>
         <ul className="move-list">
           {p.folders.map((f, i) => (
