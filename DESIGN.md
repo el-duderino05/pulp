@@ -48,6 +48,24 @@ Light is the reference. Dark and Sepia follow the same roles. High contrast rais
 | `--flag` (flagged text) | `#B3261E` | `#B3261E` | `#F08A80` |
 | `--flag-tint` (flag highlight) | `#F6D6D2` | `#EFCDBF` | `#4A2421` |
 
+#### High contrast
+
+Used with the system's more-contrast setting and the later Settings toggle. Only the values that change are listed; a dash means the theme's value above is kept. Every text pair reaches 7:1.
+
+| Token | Light | Sepia | Dark |
+|---|---|---|---|
+| `--sheet` | `#FFFFFF` | `#FBF4E4` | `#1A1816` |
+| `--desk` | — | — | `#121010` |
+| `--panel` | — | — | `#161412` |
+| `--ink` | `#000000` | `#000000` | `#FFFFFF` |
+| `--muted` | `#3A352E` | `#3A2F22` | `#D8D0C4` |
+| `--teal` | `#1C3E42` | `#1B3B3E` | `#A9D4D2` |
+| `--wax` | — | — | `#7A2620` |
+| `--on-wax` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| `--ochre` | `#4F3406` | `#4A3107` | `#F0C77A` |
+| `--ochre-tint` | — | — | `#2E2618` |
+| `--flag` | `#8A1A14` | `#701410` | `#FFADA5` |
+
 All body text on `--sheet`, `--desk` and `--panel` meets WCAG AA (4.5:1) in every theme. `--muted` text is for labels and dates only, never for writing.
 
 ### 2.3 Item pigments

@@ -10,6 +10,9 @@ import "@fontsource/gelasio/600.css";
 import "@fontsource/gelasio/700.css";
 import "./theme.css";
 import App from "./App";
+import { startTheme } from "./app/theme";
+
+startTheme();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
