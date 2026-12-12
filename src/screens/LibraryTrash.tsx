@@ -9,7 +9,7 @@ import ErrorBanner from '../components/ErrorBanner';
 import { t } from '../i18n/en';
 import { isAndroid } from '../app/platform';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { FolderIcon } from '../components/Icons';
+import { FolderIcon, TrashIcon } from '../components/Icons';
 
 type Pending = { kind: 'one'; entry: LibraryTrashEntry } | { kind: 'all' };
 
@@ -49,7 +49,10 @@ export default function LibraryTrash({ onBack }: { onBack: () => void }) {
   };
 
   return (
-    <div className="page">
+    <div className="page desk">
+      <header className="page-head">
+        <span className="wordmark">Pulp</span>
+      </header>
       <main className="page-body">
         <button type="button" className="back" onClick={onBack}>{t('trash.back')}</button>
         <div className="trash-head">
@@ -57,15 +60,18 @@ export default function LibraryTrash({ onBack }: { onBack: () => void }) {
             <h1>{t('trash.title')}</h1>
             <p className="note">{t('trash.intro')}</p>
           </div>
-          <button type="button" className="btn btn-danger-outline" disabled={busy || entries.length === 0} onClick={() => setPending({ kind: 'all' })}>
-            {t('trash.emptyButton')}
+          <button type="button" className="btn btn-destructive" disabled={busy || entries.length === 0} onClick={() => setPending({ kind: 'all' })}>
+            <TrashIcon />{t('trash.emptyButton')}
           </button>
         </div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {entries.length === 0 ? (
-          <p className="note">{t('trash.empty')}</p>
+          <div className="empty">
+            <TrashIcon size={48} />
+            <p>{t('trash.empty')}</p>
+          </div>
         ) : (
-          <ul className="list">
+          <ul className="list trash-list">
             {entries.map((e) => (
               <li key={e.entryId}>
                 <FolderIcon size={20} />
@@ -73,11 +79,11 @@ export default function LibraryTrash({ onBack }: { onBack: () => void }) {
                   <span className="name">{e.name}</span>
                   <span className="meta">{t('trash.deleted', { when: formatWhen(e.deletedAt) })}</span>
                 </div>
-                <button type="button" className="btn btn-primary trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreProject(e.entryId); await refresh(); })}>
+                <button type="button" className="btn trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreProject(e.entryId); await refresh(); })}>
                   {t('trash.restore')}
                 </button>
-                <button type="button" className="btn btn-danger-outline trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', entry: e })}>
-                  {t('trash.deleteForever')}
+                <button type="button" className="btn btn-destructive trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', entry: e })}>
+                  <TrashIcon />{t('trash.deleteForever')}
                 </button>
               </li>
             ))}

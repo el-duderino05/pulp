@@ -61,7 +61,7 @@ export const en = {
   'library.forget': 'Remove from list',
   'trash.title': 'Trash',
   'trash.intro': 'Items stay here until you delete them. Restoring puts them back where they were.',
-  'trash.empty': 'The trash is empty.',
+  'trash.empty': 'The trash is empty. Anything you delete waits here until you empty it.',
   'trash.emptyButton': 'Empty trash…',
   'trash.restore': 'Restore',
   'trash.deleteForever': 'Delete forever…',

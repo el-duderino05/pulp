@@ -10,7 +10,7 @@ import ErrorBanner from '../components/ErrorBanner';
 import { t } from '../i18n/en';
 import { isAndroid } from '../app/platform';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { FolderIcon, TrashIcon } from '../components/Icons';
+import { DocumentIcon, FolderIcon, TrashIcon } from '../components/Icons';
 import Tree from '../components/Tree';
 
 type Pending = { kind: 'one'; row: TrashRow } | { kind: 'all' };
@@ -78,17 +78,22 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
             <h1>{t('trash.title')}</h1>
             <p className="note">{t('trash.intro')}</p>
           </div>
-          <button type="button" className="btn btn-danger-outline" disabled={busy || rows.length === 0} onClick={() => setPending({ kind: 'all' })}>
-            {t('trash.emptyButton')}
+          <button type="button" className="btn btn-destructive" disabled={busy || rows.length === 0} onClick={() => setPending({ kind: 'all' })}>
+            <TrashIcon />{t('trash.emptyButton')}
           </button>
         </div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
-        {!error && rows.length === 0 && <p className="note">{t('trash.empty')}</p>}
+        {!error && rows.length === 0 && (
+          <div className="empty">
+            <TrashIcon size={48} />
+            <p>{t('trash.empty')}</p>
+          </div>
+        )}
         {rows.length > 0 && (
-          <ul className="list">
+          <ul className="list trash-list">
             {rows.map((r) => (
               <li key={r.entryId}>
-                <FolderIcon size={20} />
+                {r.isFolder ? <FolderIcon size={20} /> : <DocumentIcon size={20} />}
                 <div className="text">
                   <span className="name">
                     {r.title}
@@ -98,11 +103,11 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
                     {t('trash.rowMeta', { from: r.from ? t('trash.from', { from: r.from }) : t('trash.fromTop'), when: formatWhen(r.deletedAt) })}
                   </span>
                 </div>
-                <button type="button" className="btn btn-primary trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreTrashEntry(project, r.entryId); await refresh(); })}>
+                <button type="button" className="btn trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreTrashEntry(project, r.entryId); await refresh(); })}>
                   {t('trash.restore')}
                 </button>
-                <button type="button" className="btn btn-danger-outline trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', row: r })}>
-                  {t('trash.deleteForever')}
+                <button type="button" className="btn btn-destructive trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', row: r })}>
+                  <TrashIcon />{t('trash.deleteForever')}
                 </button>
               </li>
             ))}
