@@ -79,10 +79,10 @@ export default function LibraryTrash({ onBack }: { onBack: () => void }) {
                   <span className="name">{e.name}</span>
                   <span className="meta">{t('trash.deleted', { when: formatWhen(e.deletedAt) })}</span>
                 </div>
-                <button type="button" className="btn trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreProject(e.entryId); await refresh(); })}>
+                <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await restoreProject(e.entryId); await refresh(); })}>
                   {t('trash.restore')}
                 </button>
-                <button type="button" className="btn btn-destructive trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', entry: e })}>
+                <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => setPending({ kind: 'one', entry: e })}>
                   <TrashIcon />{t('trash.deleteForever')}
                 </button>
               </li>

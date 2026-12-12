@@ -103,10 +103,10 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
                     {t('trash.rowMeta', { from: r.from ? t('trash.from', { from: r.from }) : t('trash.fromTop'), when: formatWhen(r.deletedAt) })}
                   </span>
                 </div>
-                <button type="button" className="btn trash-btn" disabled={busy} onClick={() => void act(async () => { await restoreTrashEntry(project, r.entryId); await refresh(); })}>
+                <button type="button" className="btn" disabled={busy} onClick={() => void act(async () => { await restoreTrashEntry(project, r.entryId); await refresh(); })}>
                   {t('trash.restore')}
                 </button>
-                <button type="button" className="btn btn-destructive trash-btn" disabled={busy} onClick={() => setPending({ kind: 'one', row: r })}>
+                <button type="button" className="btn btn-destructive" disabled={busy} onClick={() => setPending({ kind: 'one', row: r })}>
                   <TrashIcon />{t('trash.deleteForever')}
                 </button>
               </li>
