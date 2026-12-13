@@ -981,3 +981,57 @@ it('in a wide window there is no drawer button and the tree shows as before', as
     expect(screen.getByRole('tree')).toBeTruthy();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('Escape is layered: the path popover closes first, then the drawer, each returning focus', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const name = screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+    await user.click(name);
+    expect(screen.getByText(/D:\/Pulp\/Projects/)).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/D:\/Pulp\/Projects/)).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+    expect(document.activeElement).toBe(name);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('Escape in a dialog over the drawer closes only the dialog', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: t('snapshot.save') }));
+    const field = await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+    field.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: t('snapshot.nameLabel') })).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('entering Write closes the drawer', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    ctrlE();
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    ctrlE();
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
+});

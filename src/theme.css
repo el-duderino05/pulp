@@ -257,7 +257,6 @@ input {
 .project-drawer .project-nav { width: 100%; }
 @keyframes drawer-in { from { transform: translateX(-100%); } }
 .slim-bar > .btn-icon:first-child { margin-left: -8px; }
-@media (max-width: 720px) { .slim-bar { padding: 0 16px; } }
 .project-name { font-family: var(--font-doc); font-weight: 600; font-size: 17px; background: none; border: none; padding: 0; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-add { display: flex; gap: 8px; padding: 8px 16px 12px; }
 .project-add .btn { flex: 1; padding: 0 8px; }
@@ -316,6 +315,7 @@ input {
 
 /* Write and Revise */
 .slim-bar { box-sizing: border-box; height: 44px; flex-shrink: 0; padding: 0 24px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+@media (max-width: 720px) { .slim-bar { padding: 0 16px; } }
 .slim-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .mode-group { display: inline-flex; gap: 4px; }
 .mode-group button { min-width: 72px; padding: 0 12px; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }

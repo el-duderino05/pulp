@@ -111,7 +111,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   // The path popover: Escape or a click outside closes it; focus goes back to the name.
   useEffect(() => {
     if (!where) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setWhere(false); whereRef.current?.focus(); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setWhere(false); whereRef.current?.focus(); } };
     const away = (e: MouseEvent) => {
       const n = e.target as Node;
       if (!popRef.current?.contains(n) && !whereRef.current?.contains(n)) setWhere(false);
@@ -123,14 +123,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   // The tree drawer: focus moves in on open; Escape closes it and focus goes back to the button.
   const closeDrawer = () => { setDrawer(false); drawerBtn.current?.focus(); };
-  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  useEffect(() => { if (!narrow || mode === 'write') setDrawer(false); }, [narrow, mode]);
+  useEffect(() => { if (drawer) drawerRef.current?.focus(); }, [drawer]);
   useEffect(() => {
     if (!drawer) return;
-    drawerRef.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrawer(); };
+    // Layered: the popover, a dialog or a rename gets its Escape first; the drawer closes last.
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing && !renamingId) closeDrawer(); };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [drawer]);
+  }, [drawer, where, moving, naming, listing, renamingId]);
 
   const run = (id: string) => runCommand(id).catch((e) => setError(friendlyMessage(e)));
 
