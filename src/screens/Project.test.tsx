@@ -214,6 +214,14 @@ it('keyboard: arrows move selection, Enter opens, Shift+F10 opens the menu', asy
   expect(screen.getByRole('menu')).toBeTruthy();
 });
 
+it('the tree Move to trash row has a trash icon', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.pointer({ keys: '[MouseRight]', target: item('Chapter 1') });
+  expect(screen.getByRole('menuitem', { name: t('command.trash') }).querySelector('svg')).toBeTruthy();
+});
+
 it('Document button goes in the parent folder, titled Untitled, and opens rename', async () => {
   let made = false;
   const calls = mock({ create_document: () => { made = true; return 'new1'; } }, () => {
@@ -1018,6 +1026,53 @@ it('Escape in a dialog over the drawer closes only the dialog', async () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('textbox', { name: t('snapshot.nameLabel') })).toBeNull();
     expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('Escape on a tree context menu in the drawer closes only the menu', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    item('Chapter 2').focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('clicking the scrim behind the drawer closes it and focus returns to the button', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const scrim = container.querySelector('.drawer-scrim');
+    expect(scrim).toBeTruthy();
+    await user.click(scrim!);
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(container.querySelector('.drawer-scrim')).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('works with a matchMedia that only has addListener', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q === '(max-width: 720px)', media: q, addListener: () => {}, removeListener: () => {},
+  }));
+  try {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.getByRole('button', { name: t('project.showTree') })).toBeTruthy();
   } finally { vi.unstubAllGlobals(); }
 });
 

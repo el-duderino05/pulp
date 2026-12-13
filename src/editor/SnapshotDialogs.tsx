@@ -16,7 +16,7 @@ export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string
       >
         <h2 id="snapshot-name-label">{t('snapshot.nameLabel')}</h2>
         <input
-          type="text" autoFocus className="field" aria-labelledby="snapshot-name-label"
+          type="text" autoFocus aria-labelledby="snapshot-name-label"
           placeholder={t('snapshot.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)}
         />
         <div className="actions">

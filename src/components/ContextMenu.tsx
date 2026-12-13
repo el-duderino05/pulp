@@ -20,7 +20,7 @@ export default function ContextMenu({ items, onClose }: { items: MenuItem[]; onC
       role="menu"
       className="menu"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') { e.preventDefault(); onClose(); } // so a drawer behind it keeps its own Escape
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           const all = [...ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
           const i = all.indexOf(document.activeElement as HTMLButtonElement);

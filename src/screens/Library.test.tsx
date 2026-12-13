@@ -235,3 +235,16 @@ it('empty Library shows the shelf line with a books drawing', async () => {
   expect(line.closest('.empty')?.querySelector('svg')).toBeTruthy();
   expectDesignRules(container);
 });
+
+it('still opens, in books view, when localStorage throws', async () => {
+  mock();
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+  const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+  try {
+    const { container } = render(<Library onOpen={vi.fn()} />);
+    await screen.findByText('The Harbour');
+    expect(container.querySelector('.book')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: t('library.viewList') }));
+    expect(container.querySelector('.list')).toBeTruthy();
+  } finally { get.mockRestore(); set.mockRestore(); }
+});

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
 import ContextMenu from './ContextMenu';
-import { DocumentIcon, FolderIcon, WarningIcon } from './Icons';
+import { DocumentIcon, FolderIcon, TrashIcon, WarningIcon } from './Icons';
 
 export type TreeAction = 'open' | 'rename' | 'moveUp' | 'moveDown' | 'moveToFolder' | 'trash';
 type Row = { node: TreeNode; level: number; index: number; count: number; parent: string | null };
@@ -102,7 +102,7 @@ export default function Tree(p: {
 
   const menuItems = (r: Row) => {
     const act = (a: TreeAction) => () => onAction(a, r.node.id);
-    const trash = { label: t('command.trash'), danger: true, onSelect: act('trash') };
+    const trash = { label: t('command.trash'), danger: true, icon: <TrashIcon />, onSelect: act('trash') };
     return [
       { label: t('command.rename'), onSelect: act('rename') },
       { label: t('command.moveUp'), onSelect: act('moveUp'), disabled: r.index === 0 },

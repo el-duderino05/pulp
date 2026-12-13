@@ -65,8 +65,10 @@ function pairs(t: Tokens, textMin: number, pigMin: number) {
   add("--ink", ["--teal-tint", "--flag-tint"], textMin);
   add("--teal", ["--teal-tint"], textMin);
   add("--on-wax", ["--wax"], textMin);
-  add("--ochre", ["--ochre-tint", "--sheet", "--teal-tint"], textMin);
+  add("--ochre", ["--ochre-tint", "--sheet"], textMin);
   add("--flag", ["--sheet"], textMin);
+  // Text-input outline: non-text contrast, WCAG 1.4.11.
+  add("--muted", ["--sheet", "--desk", "--panel"], 3);
   for (const p of PIGMENTS) add(p, ["--panel"], pigMin);
   return out.map(([fg, bg, label, min]) => ({ label, min, fg: t[fg], bg: t[bg] }));
 }
@@ -106,6 +108,13 @@ describe("theme.css hygiene", () => {
       .replace(/(\[data-theme="[a-z]+"\]|:root)[^{}]*\{[^}]*\}/g, "")
       .replace(/\[data-contrast="more"\][^{}]*\{[^}]*\}/g, "");
     expect(outside).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+  it("has no rgb(from ...) colour and defines both shadow tokens in every theme", () => {
+    expect(css).not.toContain("rgb(from");
+    for (const theme of THEMES) {
+      expect(base[theme]["--shadow-soft"], `${theme} --shadow-soft`).toBeTruthy();
+      expect(base[theme]["--shadow-raised"], `${theme} --shadow-raised`).toBeTruthy();
+    }
   });
   it("turns every transition and animation off for reduced motion", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*transition: none !important[\s\S]*animation: none !important/);

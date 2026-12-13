@@ -143,5 +143,6 @@ it('the permanent-delete confirmation passes the design rules', async () => {
   const { container } = render(<ProjectTrash project="p1" name="The Harbour" onBack={vi.fn()} />);
   await screen.findByText('Chapter 9');
   await user.click(screen.getAllByRole('button', { name: t('trash.deleteForever') })[0]);
+  expect(screen.getByRole('dialog')).toBeTruthy();
   expectDesignRules(container);
 });

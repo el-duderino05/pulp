@@ -23,7 +23,8 @@ export const projectsPath = (root: string) => {
 
 type ViewMode = 'books' | 'list';
 const VIEW_KEY = 'pulp.library.view';
-const readView = (): ViewMode => (localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'books');
+// Storage can be blocked in a webview; the view then just isn't remembered.
+const readView = (): ViewMode => { try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'books'; } catch { return 'books'; } };
 
 export default function Library({ onOpen, info }: { onOpen: (p: OpenedProject) => void; info?: LibraryInfo }) {
   const [rows, setRows] = useState<ProjectRow[]>([]);
@@ -35,7 +36,7 @@ export default function Library({ onOpen, info }: { onOpen: (p: OpenedProject) =
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<ViewMode>(readView);
-  const pick = (m: ViewMode) => { localStorage.setItem(VIEW_KEY, m); setMode(m); };
+  const pick = (m: ViewMode) => { try { localStorage.setItem(VIEW_KEY, m); } catch { /* not remembered */ } setMode(m); };
 
   // Runs one action at a time; a failure shows a friendly message and leaves the list as it was.
   const act = useCallback(async (fn: () => Promise<void>) => {

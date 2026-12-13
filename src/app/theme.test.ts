@@ -54,4 +54,20 @@ describe("startTheme", () => {
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(() => stop()).not.toThrow();
   });
+
+  it("falls back to addListener on a matchMedia without addEventListener", () => {
+    const listeners: Listener[] = [];
+    const mql = {
+      matches: true,
+      addListener: (l: Listener) => listeners.push(l),
+      removeListener: (l: Listener) => { listeners.splice(listeners.indexOf(l), 1); },
+    };
+    vi.stubGlobal("matchMedia", () => mql);
+    const stop = startTheme();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    listeners.forEach((l) => l({ matches: false }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    stop();
+    expect(listeners).toHaveLength(0);
+  });
 });

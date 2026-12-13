@@ -15,6 +15,7 @@ import { cursorAtEnd } from '../editor/extensions';
 import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
+import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
 import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
@@ -48,8 +49,7 @@ function useNarrow() {
     if (!m) return;
     const on = () => setNarrow(m.matches);
     on();
-    m.addEventListener('change', on);
-    return () => m.removeEventListener('change', on);
+    return watchMedia(m, on);
   }, []);
   return narrow;
 }
@@ -472,9 +472,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   );
   return (
     <div className={write ? 'project project-write' : 'project'}>
-      {!write && (!narrow || drawer) && (narrow ? (
+      {!write && (!narrow || drawer) && (narrow ? (<>
+        <div className="drawer-scrim" onClick={closeDrawer} />
         <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="false" aria-label={t('project.nav')} className="project-drawer">{navEl}</div>
-      ) : navEl)}
+      </>) : navEl)}
       <main className="project-main desk">
         <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
           {narrow && !write && (
