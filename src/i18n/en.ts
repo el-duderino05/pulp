@@ -107,6 +107,7 @@ export const en = {
   'snapshot.restored': 'Restored. The text from before restoring was kept as a snapshot.',
   'project.back':'‹ Library',
   'project.nav': 'Project',
+  'project.showTree': 'Show the project tree',
   'project.whereLabel': 'Where {name} is saved',
   'project.inSync': 'In a synced folder: {sync}',
   'project.newDocument': 'Document',

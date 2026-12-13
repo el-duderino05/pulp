@@ -16,7 +16,7 @@ import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
 import { t } from '../i18n/en';
-import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, TrashIcon } from '../components/Icons';
+import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
@@ -36,6 +36,22 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
     if (hit) return hit;
   }
   return null;
+}
+
+const NARROW = '(max-width: 720px)';
+// True in a narrow window; false where matchMedia is missing (tests, old webviews).
+function useNarrow() {
+  const mql = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null);
+  const [narrow, setNarrow] = useState(() => mql()?.matches ?? false);
+  useEffect(() => {
+    const m = mql();
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return narrow;
 }
 
 export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
@@ -61,6 +77,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [where, setWhere] = useState(false);
   const whereRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow();
+  const [drawer, setDrawer] = useState(false);
+  const drawerBtn = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
@@ -100,6 +120,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     document.addEventListener('mousedown', away);
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', away); };
   }, [where]);
+
+  // The tree drawer: focus moves in on open; Escape closes it and focus goes back to the button.
+  const closeDrawer = () => { setDrawer(false); drawerBtn.current?.focus(); };
+  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  useEffect(() => {
+    if (!drawer) return;
+    drawerRef.current?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrawer(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [drawer]);
 
   const run = (id: string) => runCommand(id).catch((e) => setError(friendlyMessage(e)));
 
@@ -375,7 +406,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSelectedId(id);
     live.current.selectedId = id; // commands run before the next render
     if (action === 'open') {
-      if (find(live.current.tree, id)?.node.kind === 'document') void act(() => open(id));
+      if (find(live.current.tree, id)?.node.kind === 'document') { if (drawer) closeDrawer(); void act(() => open(id)); }
       return;
     }
     run(`project.${action}`);
@@ -407,9 +438,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const current = find(tree, moving);
   const write = mode === 'write';
   const status = t(STATUS[saveState]);
-  return (
-    <div className={write ? 'project project-write' : 'project'}>
-      {!write && <nav aria-label={t('project.nav')} className="project-nav panel">
+  const navEl = (
+      <nav aria-label={narrow ? undefined : t('project.nav')} className="project-nav panel">
         <div className="project-head">
           <button type="button" className="back" onClick={() => run('nav.library')}>{t('project.back')}</button>
           <div className="project-title">
@@ -437,9 +467,18 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
             <TrashIcon />{t('project.trashLink', { n: trashCount })}
           </button>
         </div>
-      </nav>}
+      </nav>
+  );
+  return (
+    <div className={write ? 'project project-write' : 'project'}>
+      {!write && (!narrow || drawer) && (narrow ? (
+        <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="false" aria-label={t('project.nav')} className="project-drawer">{navEl}</div>
+      ) : navEl)}
       <main className="project-main desk">
         <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
+          {narrow && !write && (
+            <button type="button" ref={drawerBtn} className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}><SidebarIcon /></button>
+          )}
           {write ? (
             <>
               <span>{doc?.title}</span>

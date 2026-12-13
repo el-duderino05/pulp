@@ -927,3 +927,57 @@ it('the new-item commands have their own clear names, apart from the button labe
   expect(t(label('project.newDocument')!)).toBe('New document');
   expect(t(label('project.newFolder')!)).toBe('New folder');
 });
+
+function fakeNarrow(matches: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: matches && q === '(max-width: 720px)', media: q,
+    addEventListener: () => {}, removeEventListener: () => {},
+  }));
+}
+
+it('in a narrow window the tree is a drawer opened from the slim bar; Escape closes it and focus returns', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.queryByRole('tree')).toBeNull();
+    const btn = within(screen.getByRole('toolbar')).getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const drawer = screen.getByRole('dialog', { name: t('project.nav') });
+    expect(drawer.getAttribute('aria-modal')).toBe('false');
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    expect(within(drawer).getByRole('tree')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('choosing a document in the drawer closes it and returns focus to the button', async () => {
+  fakeNarrow(true);
+  try {
+    const calls = mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    await user.click(item("Chapter 2"));
+    await waitFor(() => expect(sent(calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('in a wide window there is no drawer button and the tree shows as before', async () => {
+  fakeNarrow(false);
+  try {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.queryByRole('button', { name: t('project.showTree') })).toBeNull();
+    expect(screen.getByRole('tree')).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
