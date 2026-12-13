@@ -243,8 +243,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'snapshot.list', label: 'snapshot.list', enabled: () => !!live.current.openId,
         run: withDoc(async (id) => setListing((await listSnapshots(pid, id)) ?? [])),
       }),
-      registerCommand({ id: 'project.newDocument', label: 'project.newDocument', run: create('doc') }),
-      registerCommand({ id: 'project.newFolder', label: 'project.newFolder', run: create('folder') }),
+      registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
+      registerCommand({ id: 'project.newFolder', label: 'command.newFolder', run: create('folder') }),
       registerCommand({
         id: 'project.rename', label: 'command.rename', enabled: can((f) => f.node.kind !== 'missing'),
         run: () => setRenamingId(live.current.selectedId),

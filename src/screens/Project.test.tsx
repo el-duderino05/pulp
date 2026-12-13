@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import Library from './Library';
-import { handleShortcut, registerCommand, runCommand } from '../app/commands';
+import { handleShortcut, listCommands, registerCommand, runCommand } from '../app/commands';
 import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
@@ -214,7 +214,7 @@ it('keyboard: arrows move selection, Enter opens, Shift+F10 opens the menu', asy
   expect(screen.getByRole('menu')).toBeTruthy();
 });
 
-it('+ Document goes in the parent folder, titled Untitled, and opens rename', async () => {
+it('Document button goes in the parent folder, titled Untitled, and opens rename', async () => {
   let made = false;
   const calls = mock({ create_document: () => { made = true; return 'new1'; } }, () => {
     const t = baseTree();
@@ -256,7 +256,7 @@ it('renaming the open document updates the pane heading', async () => {
   expect(await screen.findByRole('heading', { name: 'Brand new' })).toBeTruthy();
 });
 
-it('+ Document under a collapsed folder opens rename on the new item', async () => {
+it('Document button under a collapsed folder opens rename on the new item', async () => {
   let made = false;
   mock({ create_document: () => { made = true; return 'new1'; } }, () => {
     const t = baseTree();
@@ -917,4 +917,13 @@ it('the design rules hold in Revise, in Write and with each snapshot dialog open
   await user.click(screen.getByRole('button', { name: t('common.close') }));
   ctrlE();
   expectDesignRules(container);
+});
+
+it('the new-item commands have their own clear names, apart from the button labels', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const label = (id: string) => listCommands().find((c) => c.id === id)?.label;
+  expect(t(label('project.newDocument')!)).toBe('New document');
+  expect(t(label('project.newFolder')!)).toBe('New folder');
 });

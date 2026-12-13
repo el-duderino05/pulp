@@ -72,6 +72,8 @@ export const en = {
   'trash.fromTop': 'From the top level',
   'trash.rowMeta': '{from} · deleted {when}',
   'trash.folderNote': '(folder, {n} documents)',
+  'command.newDocument': 'New document',
+  'command.newFolder': 'New folder',
   'command.rename': 'Rename',
   'command.trash': 'Move to trash',
   'command.moveUp': 'Move up',
