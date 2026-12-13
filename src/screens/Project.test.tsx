@@ -224,7 +224,7 @@ it('+ Document goes in the parent folder, titled Untitled, and opens rename', as
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await user.click(item('Scene'));
-  await user.click(screen.getByRole('button', { name: '+ Document' }));
+  await user.click(screen.getByRole('button', { name: 'Document' }));
   await waitFor(() => expect(sent(calls, 'create_document')).toHaveLength(1));
   expect(sent(calls, 'create_document')[0].args).toEqual({ project: 'p1', folder: 'f2', title: 'Untitled' });
   expect(await within(screen.getByRole('tree')).findByRole('textbox')).toBeTruthy();
@@ -267,7 +267,7 @@ it('+ Document under a collapsed folder opens rename on the new item', async () 
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await user.click(item('Part Two')); // collapses it
   expect(screen.queryByRole('treeitem', { name: 'Scene' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '+ Document' }));
+  await user.click(screen.getByRole('button', { name: 'Document' }));
   const input = await within(screen.getByRole('tree')).findByRole('textbox');
   expect(document.activeElement).toBe(input);
 });
