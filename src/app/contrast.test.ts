@@ -119,6 +119,24 @@ describe("theme.css hygiene", () => {
   it("turns every transition and animation off for reduced motion", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]*transition: none !important[\s\S]*animation: none !important/);
   });
+  it("uses only the design's corner sizes (2, 3, 4 px; pills and circles)", () => {
+    for (const [, value] of css.matchAll(/border-radius:\s*([^;}]+)/g)) {
+      for (const part of value.trim().split(/\s+/)) {
+        expect(["0", "2px", "3px", "4px", "999px", "50%"], `border-radius: ${value}`).toContain(part);
+      }
+    }
+  });
+  it("sets the project trash title in the title font, like the other screen titles", () => {
+    expect(block(css, ".trash-main h1")).toContain("var(--font-doc)");
+  });
+  it("never wraps a button's label onto a second line", () => {
+    expect(block(css, ".btn {")).toContain("white-space: nowrap");
+  });
+  it("opens a book's menu just above its … button, inside the card", () => {
+    const rule = block(css, ".book .menu");
+    expect(rule).toContain("top: auto");
+    expect(rule).toMatch(/bottom: \d+px/);
+  });
 });
 
 describe("theme.css matches DESIGN.md", () => {
