@@ -5,7 +5,7 @@ const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disa
 
 // Keydown handler for a dialog's scrim: Esc cancels, Tab and Shift+Tab wrap inside the dialog.
 export const dialogKeys = (onEscape: () => void) => (e: KeyboardEvent<HTMLElement>) => {
-  if (e.key === 'Escape') { onEscape(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); onEscape(); return; }
   if (e.key !== 'Tab') return;
   const items = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
   if (items.length === 0) { e.preventDefault(); return; }

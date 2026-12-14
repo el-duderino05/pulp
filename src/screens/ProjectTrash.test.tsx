@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import ProjectTrash from './ProjectTrash';
 import { t } from '../i18n/en';
 import type { TrashRow } from '../app/core';
+import { expectDesignRules } from '../test/designRules';
 
 afterEach(() => { cleanup(); clearMocks(); });
 
@@ -108,4 +109,40 @@ it('on Android the confirmations say deletion is final, not that it goes to the 
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it('Restore is a plain button, Delete forever and Empty trash are outlined with an icon, no main button', async () => {
+  mock();
+  const { container } = render(<ProjectTrash project="p1" name="The Harbour" onBack={vi.fn()} />);
+  await screen.findByText('Chapter 9');
+  for (const b of screen.getAllByRole('button', { name: t('trash.restore') })) {
+    expect(b.classList.contains('btn')).toBe(true);
+    expect(b.classList.contains('btn-main')).toBe(false);
+  }
+  for (const b of screen.getAllByRole('button', { name: t('trash.deleteForever') })) {
+    expect(b.classList.contains('btn-destructive')).toBe(true);
+    expect(b.querySelector('svg')).toBeTruthy();
+  }
+  const empty = screen.getByRole('button', { name: t('trash.emptyButton') });
+  expect(empty.classList.contains('btn-destructive')).toBe(true);
+  expect(empty.querySelector('svg')).toBeTruthy();
+  expect(container.querySelector('.btn-main')).toBeNull();
+  expectDesignRules(container);
+});
+
+it('an empty trash shows the message with a muted trash drawing', async () => {
+  mockIPC((cmd) => (cmd === 'project_tree' || cmd === 'list_project_trash' ? [] : null));
+  render(<ProjectTrash project="p1" name="The Harbour" onBack={vi.fn()} />);
+  const msg = await screen.findByText(t('trash.empty'));
+  expect(msg.closest('.empty')!.querySelector('svg')).toBeTruthy();
+});
+
+it('the permanent-delete confirmation passes the design rules', async () => {
+  mock();
+  const user = userEvent.setup();
+  const { container } = render(<ProjectTrash project="p1" name="The Harbour" onBack={vi.fn()} />);
+  await screen.findByText('Chapter 9');
+  await user.click(screen.getAllByRole('button', { name: t('trash.deleteForever') })[0]);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expectDesignRules(container);
 });

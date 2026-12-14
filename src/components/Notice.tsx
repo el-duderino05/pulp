@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { ReportView } from '../app/core';
 import { t, type StringKey } from '../i18n/en';
+import { InfoIcon, XIcon } from './Icons';
 
 const KEYS: [keyof ReportView, StringKey][] = [
   ['found', 'report.found'],
@@ -19,8 +20,9 @@ export default function Notice({ report }: { report: ReportView }) {
   const lists = KEYS.filter(([k]) => report[k].length > 0);
   if (hidden || lists.length === 0) return null;
   return (
-    <div role="status" className="notice">
-      <div className="notice-text">
+    <div role="status" className="banner-info">
+      <InfoIcon />
+      <div className="banner-text">
         <span>{lists.map(([k, key]) => t(key, { n: report[k].length, list: report[k].join(', ') })).join(' ')}</span>
         {open && (
           <ul>
@@ -28,8 +30,8 @@ export default function Notice({ report }: { report: ReportView }) {
           </ul>
         )}
       </div>
-      <button type="button" className="notice-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{t('notice.details')}</button>
-      <button type="button" className="notice-x" aria-label={t('notice.dismiss')} onClick={() => setHidden(true)}>×</button>
+      <button type="button" className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{t('notice.details')}</button>
+      <button type="button" className="btn-icon" aria-label={t('notice.dismiss')} onClick={() => setHidden(true)}><XIcon /></button>
     </div>
   );
 }

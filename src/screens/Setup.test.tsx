@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { open } from '@tauri-apps/plugin-dialog';
 import Setup from './Setup';
 import { t } from '../i18n/en';
+import { expectDesignRules } from '../test/designRules';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
@@ -63,4 +64,24 @@ it('when a Library already exists at the path, offers to open it instead', async
   await userEvent.click(screen.getByRole('button', { name: t('setup.openIt') }));
   await waitFor(() => expect(onDone).toHaveBeenCalledWith(info));
   expect(calls[calls.length - 1]).toEqual({ cmd: 'open_library', args: { path: 'D:/Pulp' } });
+});
+
+it('follows the design: desk, sheet, wordmark, one main button', () => {
+  mockIPC(() => info);
+  const { container } = render(<Setup defaultPath="D:/Pulp" onDone={vi.fn()} />);
+  expect(container.querySelector('main.desk')).toBeTruthy();
+  expect(container.querySelector('form.sheet')).toBeTruthy();
+  expect(container.querySelector('.wordmark')?.textContent).toBe('Pulp');
+  expect(container.querySelectorAll('.btn-main')).toHaveLength(1);
+  expect(container.querySelector('.btn-main')?.textContent).toBe(t('setup.create'));
+  expectDesignRules(container);
+});
+
+it('keeps design rules when an error and the open-it button show', async () => {
+  mockIPC((cmd) => { if (cmd === 'create_library') throw { code: 'LibraryExists', detail: '' }; return info; });
+  const { container } = render(<Setup defaultPath="D:/Pulp" onDone={vi.fn()} />);
+  await userEvent.type(screen.getByLabelText('Your name'), 'Ana');
+  await userEvent.click(screen.getByRole('button', { name: 'Create my Library' }));
+  await screen.findByRole('alert');
+  expectDesignRules(container);
 });

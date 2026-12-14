@@ -6,10 +6,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import Library from './Library';
-import { handleShortcut, registerCommand, runCommand } from '../app/commands';
+import { handleShortcut, listCommands, registerCommand, runCommand } from '../app/commands';
 import Project from './Project';
 import { t } from '../i18n/en';
 import type { OpenedProject, TreeNode } from '../app/core';
+import { expectDesignRules } from '../test/designRules';
 
 type CloseEvent = { preventDefault(): void };
 const win = vi.hoisted(() => ({
@@ -171,7 +172,7 @@ it('notice shows the report counts and details', async () => {
   const report = { ...noReport, found: ['Loose.md'], recreated: ['Notes', 'Extra'] };
   const user = userEvent.setup();
   render(<Project opened={opened({ report })} onBack={vi.fn()} />);
-  const notice = (await screen.findByText(/found 1 document/)).closest('.notice') as HTMLElement;
+  const notice = (await screen.findByText(/found 1 document/)).closest('.banner-info') as HTMLElement;
   expect(notice.textContent).toContain(t('report.found', { n: 1 }));
   expect(notice.textContent).toContain(t('report.recreated', { list: 'Notes, Extra' }));
   expect(notice.textContent).not.toContain('lost their file');
@@ -179,14 +180,14 @@ it('notice shows the report counts and details', async () => {
   await user.click(within(notice).getByRole('button', { name: 'Details' }));
   expect(screen.getByText('Loose.md')).toBeTruthy();
   await user.click(within(notice).getByRole('button', { name: 'Dismiss' }));
-  expect(document.querySelector('.notice')).toBeNull();
+  expect(document.querySelector('.banner-info')).toBeNull();
 });
 
 it('no notice when the report is empty', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await screen.findByRole('heading', { name: 'Title d1' });
-  expect(document.querySelector('.notice')).toBeNull();
+  expect(document.querySelector('.banner-info')).toBeNull();
 });
 
 it('body text is shown as text', async () => {
@@ -213,7 +214,15 @@ it('keyboard: arrows move selection, Enter opens, Shift+F10 opens the menu', asy
   expect(screen.getByRole('menu')).toBeTruthy();
 });
 
-it('+ Document goes in the parent folder, titled Untitled, and opens rename', async () => {
+it('the tree Move to trash row has a trash icon', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await user.pointer({ keys: '[MouseRight]', target: item('Chapter 1') });
+  expect(screen.getByRole('menuitem', { name: t('command.trash') }).querySelector('svg')).toBeTruthy();
+});
+
+it('Document button goes in the parent folder, titled Untitled, and opens rename', async () => {
   let made = false;
   const calls = mock({ create_document: () => { made = true; return 'new1'; } }, () => {
     const t = baseTree();
@@ -223,7 +232,7 @@ it('+ Document goes in the parent folder, titled Untitled, and opens rename', as
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await user.click(item('Scene'));
-  await user.click(screen.getByRole('button', { name: '+ Document' }));
+  await user.click(screen.getByRole('button', { name: 'Document' }));
   await waitFor(() => expect(sent(calls, 'create_document')).toHaveLength(1));
   expect(sent(calls, 'create_document')[0].args).toEqual({ project: 'p1', folder: 'f2', title: 'Untitled' });
   expect(await within(screen.getByRole('tree')).findByRole('textbox')).toBeTruthy();
@@ -234,7 +243,9 @@ it('shows storage line, trash count, and Library link closes the project', async
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened({ sync: 'OneDrive' })} onBack={onBack} />);
+  await user.click(screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) }));
   expect(screen.getByText('Saved in D:/Pulp/Projects/The Harbour · inside OneDrive')).toBeTruthy();
+  await user.keyboard('{Escape}');
   expect(await screen.findByRole('button', { name: 'Trash · 2' })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: '‹ Library' }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -253,7 +264,7 @@ it('renaming the open document updates the pane heading', async () => {
   expect(await screen.findByRole('heading', { name: 'Brand new' })).toBeTruthy();
 });
 
-it('+ Document under a collapsed folder opens rename on the new item', async () => {
+it('Document button under a collapsed folder opens rename on the new item', async () => {
   let made = false;
   mock({ create_document: () => { made = true; return 'new1'; } }, () => {
     const t = baseTree();
@@ -264,7 +275,7 @@ it('+ Document under a collapsed folder opens rename on the new item', async () 
   render(<Project opened={opened()} onBack={vi.fn()} />);
   await user.click(item('Part Two')); // collapses it
   expect(screen.queryByRole('treeitem', { name: 'Scene' })).toBeNull();
-  await user.click(screen.getByRole('button', { name: '+ Document' }));
+  await user.click(screen.getByRole('button', { name: 'Document' }));
   const input = await within(screen.getByRole('tree')).findByRole('textbox');
   expect(document.activeElement).toBe(input);
 });
@@ -820,4 +831,262 @@ it('no automatic snapshot is taken when the save fails', async () => {
   await writeTenMinutes(calls);
   expect(sent(calls, 'save_document').length).toBeGreaterThan(0);
   expect(sent(calls, 'take_snapshot')).toEqual([]);
+});
+
+it('the tree panel is a panel; the name button opens the path popover, Escape closes it and returns focus', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.getByRole('navigation').classList.contains('panel')).toBe(true);
+  expect(document.querySelector('.project-foot')).toBeNull();
+  const name = screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+  expect(name.getAttribute('aria-expanded')).toBe('false');
+  expect(document.body.textContent).not.toContain('D:/Pulp/Projects/The Harbour');
+  await user.click(name);
+  const pop = screen.getByRole('dialog', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+  expect(pop.textContent).toContain('D:/Pulp/Projects/The Harbour');
+  expect(pop.getAttribute('aria-modal')).not.toBe('true');
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(name);
+  await user.click(name);
+  await user.click(document.body);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('a cloud icon labelled in sync sits beside the name only when the project is synced', async () => {
+  mock();
+  const { unmount } = render(<Project opened={opened({ sync: 'OneDrive' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const icon = screen.getByRole('img', { name: t('project.inSync', { sync: 'OneDrive' }) });
+  expect(icon.querySelector('svg')).not.toBeNull();
+  unmount();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expect(screen.queryByRole('img')).toBeNull();
+});
+
+it('the slim bar holds the mode toggle, words, status and the snapshot icon buttons; the old toolbar and footer are gone', async () => {
+  const calls = mock({ list_snapshots: () => [], take_snapshot: () => 's1' });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const bar = screen.getByRole('toolbar', { name: t('editor.toolbar') });
+  expect(bar.classList.contains('slim-bar')).toBe(true);
+  expect(within(bar).getByRole('group', { name: t('editor.mode') })).toBeTruthy();
+  expect(bar.textContent).toContain(t('editor.words', { n: 3 }));
+  expect(within(bar).getByRole('status').textContent).toBe(t('editor.saved'));
+  expect(document.querySelector('.toolbar')).toBeNull();
+  expect(document.querySelector('.project-footer')).toBeNull();
+  await user.click(within(bar).getByRole('button', { name: t('snapshot.list') }));
+  await waitFor(() => expect(sent(calls, 'list_snapshots')).toHaveLength(1));
+  await user.click(await screen.findByRole('button', { name: t('common.close') }));
+  await user.click(within(bar).getByRole('button', { name: t('snapshot.save') }));
+  expect(await screen.findByRole('textbox', { name: t('snapshot.nameLabel') })).toBeTruthy();
+});
+
+it('the editor sits in a sheet inside the desk; Write keeps the project-write root and has no tree', async () => {
+  mock();
+  const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const sheet = container.querySelector('.sheet') as HTMLElement;
+  expect(sheet.querySelector('[role="textbox"]')).not.toBeNull();
+  expect(sheet.closest('.desk')).not.toBeNull();
+  expect(container.querySelector('.project-write')).toBeNull();
+  ctrlE();
+  expect(container.querySelector('.project.project-write')).not.toBeNull();
+  expect(screen.queryByRole('tree')).toBeNull();
+});
+
+it('a missing tree item shows a warning icon and its reason as text', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const m = item(t('project.missing'));
+  expect(m.querySelector('svg')).not.toBeNull();
+  expect(m.textContent).toContain(t('project.missingWhy'));
+});
+
+it('the design rules hold in Revise, in Write and with each snapshot dialog open', async () => {
+  mock({ list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }] });
+  const user = userEvent.setup();
+  const { container } = render(<Project opened={opened({ sync: 'OneDrive' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  expectDesignRules(container);
+  ctrlShiftS();
+  await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+  expectDesignRules(container);
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await act(async () => { await runCommand('snapshot.list'); });
+  await screen.findByRole('dialog');
+  expectDesignRules(container);
+  await user.click(screen.getByRole('button', { name: t('common.close') }));
+  ctrlE();
+  expectDesignRules(container);
+});
+
+it('the new-item commands have their own clear names, apart from the button labels', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const label = (id: string) => listCommands().find((c) => c.id === id)?.label;
+  expect(t(label('project.newDocument')!)).toBe('New document');
+  expect(t(label('project.newFolder')!)).toBe('New folder');
+});
+
+function fakeNarrow(matches: boolean) {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: matches && q === '(max-width: 720px)', media: q,
+    addEventListener: () => {}, removeEventListener: () => {},
+  }));
+}
+
+it('in a narrow window the tree is a drawer opened from the slim bar; Escape closes it and focus returns', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.queryByRole('tree')).toBeNull();
+    const btn = within(screen.getByRole('toolbar')).getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const drawer = screen.getByRole('dialog', { name: t('project.nav') });
+    expect(drawer.getAttribute('aria-modal')).toBe('false');
+    expect(drawer.contains(document.activeElement)).toBe(true);
+    expect(within(drawer).getByRole('tree')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('choosing a document in the drawer closes it and returns focus to the button', async () => {
+  fakeNarrow(true);
+  try {
+    const calls = mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    await user.click(item("Chapter 2"));
+    await waitFor(() => expect(sent(calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('in a wide window there is no drawer button and the tree shows as before', async () => {
+  fakeNarrow(false);
+  try {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.queryByRole('button', { name: t('project.showTree') })).toBeNull();
+    expect(screen.getByRole('tree')).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('Escape is layered: the path popover closes first, then the drawer, each returning focus', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const name = screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) });
+    await user.click(name);
+    expect(screen.getByText(/D:\/Pulp\/Projects/)).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(/D:\/Pulp\/Projects/)).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+    expect(document.activeElement).toBe(name);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('Escape in a dialog over the drawer closes only the dialog', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    await user.click(within(screen.getByRole('toolbar')).getByRole('button', { name: t('snapshot.save') }));
+    const field = await screen.findByRole('textbox', { name: t('snapshot.nameLabel') });
+    field.focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: t('snapshot.nameLabel') })).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('Escape on a tree context menu in the drawer closes only the menu', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    item('Chapter 2').focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('dialog', { name: t('project.nav') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('clicking the scrim behind the drawer closes it and focus returns to the button', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    const { container } = render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    const btn = screen.getByRole('button', { name: t('project.showTree') });
+    await user.click(btn);
+    const scrim = container.querySelector('.drawer-scrim');
+    expect(scrim).toBeTruthy();
+    await user.click(scrim!);
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    expect(container.querySelector('.drawer-scrim')).toBeNull();
+    expect(document.activeElement).toBe(btn);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('works with a matchMedia that only has addListener', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({
+    matches: q === '(max-width: 720px)', media: q, addListener: () => {}, removeListener: () => {},
+  }));
+  try {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    expect(screen.getByRole('button', { name: t('project.showTree') })).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('entering Write closes the drawer', async () => {
+  fakeNarrow(true);
+  try {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    ctrlE();
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+    ctrlE();
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+  } finally { vi.unstubAllGlobals(); }
 });

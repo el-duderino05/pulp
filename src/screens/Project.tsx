@@ -15,8 +15,9 @@ import { cursorAtEnd } from '../editor/extensions';
 import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
+import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
-import { TrashIcon } from '../components/Icons';
+import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
@@ -36,6 +37,21 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
     if (hit) return hit;
   }
   return null;
+}
+
+const NARROW = '(max-width: 720px)';
+// True in a narrow window; false where matchMedia is missing (tests, old webviews).
+function useNarrow() {
+  const mql = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null);
+  const [narrow, setNarrow] = useState(() => mql()?.matches ?? false);
+  useEffect(() => {
+    const m = mql();
+    if (!m) return;
+    const on = () => setNarrow(m.matches);
+    on();
+    return watchMedia(m, on);
+  }, []);
+  return narrow;
 }
 
 export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
@@ -58,6 +74,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [info, setInfo] = useState<string | null>(null);
   const [mode, setMode] = useState<'write' | 'revise'>('revise'); // not persisted: a project always opens in Revise
   const [words, setWords] = useState(0);
+  const [where, setWhere] = useState(false);
+  const whereRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow();
+  const [drawer, setDrawer] = useState(false);
+  const drawerBtn = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
@@ -84,6 +107,31 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setBusy(false);
     }
   }, []);
+
+  // The path popover: Escape or a click outside closes it; focus goes back to the name.
+  useEffect(() => {
+    if (!where) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); setWhere(false); whereRef.current?.focus(); } };
+    const away = (e: MouseEvent) => {
+      const n = e.target as Node;
+      if (!popRef.current?.contains(n) && !whereRef.current?.contains(n)) setWhere(false);
+    };
+    document.addEventListener('keydown', key);
+    document.addEventListener('mousedown', away);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', away); };
+  }, [where]);
+
+  // The tree drawer: focus moves in on open; Escape closes it and focus goes back to the button.
+  const closeDrawer = () => { setDrawer(false); drawerBtn.current?.focus(); };
+  useEffect(() => { if (!narrow || mode === 'write') setDrawer(false); }, [narrow, mode]);
+  useEffect(() => { if (drawer) drawerRef.current?.focus(); }, [drawer]);
+  useEffect(() => {
+    if (!drawer) return;
+    // Layered: the popover, a dialog or a rename gets its Escape first; the drawer closes last.
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing && !renamingId) closeDrawer(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [drawer, where, moving, naming, listing, renamingId]);
 
   const run = (id: string) => runCommand(id).catch((e) => setError(friendlyMessage(e)));
 
@@ -227,8 +275,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'snapshot.list', label: 'snapshot.list', enabled: () => !!live.current.openId,
         run: withDoc(async (id) => setListing((await listSnapshots(pid, id)) ?? [])),
       }),
-      registerCommand({ id: 'project.newDocument', label: 'project.newDocument', run: create('doc') }),
-      registerCommand({ id: 'project.newFolder', label: 'project.newFolder', run: create('folder') }),
+      registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
+      registerCommand({ id: 'project.newFolder', label: 'command.newFolder', run: create('folder') }),
       registerCommand({
         id: 'project.rename', label: 'command.rename', enabled: can((f) => f.node.kind !== 'missing'),
         run: () => setRenamingId(live.current.selectedId),
@@ -359,7 +407,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSelectedId(id);
     live.current.selectedId = id; // commands run before the next render
     if (action === 'open') {
-      if (find(live.current.tree, id)?.node.kind === 'document') void act(() => open(id));
+      if (find(live.current.tree, id)?.node.kind === 'document') { if (drawer) closeDrawer(); void act(() => open(id)); }
       return;
     }
     run(`project.${action}`);
@@ -391,48 +439,70 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const current = find(tree, moving);
   const write = mode === 'write';
   const status = t(STATUS[saveState]);
-  return (
-    <div className={write ? 'project project-write' : 'project'}>
-      {!write && <nav aria-label={t('project.nav')} className="project-nav">
+  const navEl = (
+      <nav aria-label={narrow ? undefined : t('project.nav')} className="project-nav panel">
         <div className="project-head">
           <button type="button" className="back" onClick={() => run('nav.library')}>{t('project.back')}</button>
-          <span className="project-name">{opened.name}</span>
+          <div className="project-title">
+            <button
+              type="button" ref={whereRef} className="project-name" aria-expanded={where} aria-haspopup="dialog"
+              aria-label={t('project.whereLabel', { name: opened.name })} onClick={() => setWhere((w) => !w)}
+            >{opened.name}</button>
+            {opened.sync && <span role="img" className="sync-icon" aria-label={t('project.inSync', { sync: opened.sync })}><CloudIcon /></span>}
+          </div>
+          {where && (
+            <div ref={popRef} role="dialog" aria-label={t('project.whereLabel', { name: opened.name })} className="menu path-pop">
+              <p className="note">{t('project.saved', { path: opened.path })}{opened.sync && t('project.inside', { sync: opened.sync })}</p>
+            </div>
+          )}
         </div>
         <div className="project-add">
-          <button type="button" className="btn-small" disabled={busy} onClick={() => run('project.newDocument')}>{t('project.newDocument')}</button>
-          <button type="button" className="btn-small" disabled={busy} onClick={() => run('project.newFolder')}>{t('project.newFolder')}</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => run('project.newDocument')}><PlusIcon />{t('project.newDocument')}</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => run('project.newFolder')}><PlusIcon />{t('project.newFolder')}</button>
         </div>
         <div className="project-tree">
           <Tree nodes={tree} selectedId={selectedId} onSelect={select} onAction={onAction} renamingId={renamingId} onRename={onRename} />
         </div>
-        <div className="project-foot">
+        <div className="project-trash">
           <button type="button" className="trash-link" onClick={() => run('project.showTrash')}>
             <TrashIcon />{t('project.trashLink', { n: trashCount })}
           </button>
-          <span className="note">{t('project.saved', { path: opened.path })}{opened.sync && t('project.inside', { sync: opened.sync })}</span>
         </div>
-      </nav>}
-      <main className="project-main">
-        {write && (
-          <div className="write-bar">
-            <span>{doc?.title}</span>
-            <span aria-hidden="true">·</span>
-            <span>{wordsLabel(words)}</span>
-            <span aria-hidden="true">·</span>
-            <span role="status">{status}</span>
-            <button type="button" className="back" onClick={() => setMode('revise')}>{t('editor.toRevise')}</button>
-          </div>
-        )}
-        {!write && (
-          <div className="toolbar">
+      </nav>
+  );
+  return (
+    <div className={write ? 'project project-write' : 'project'}>
+      {!write && (!narrow || drawer) && (narrow ? (<>
+        <div className="drawer-scrim" onClick={closeDrawer} />
+        <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="false" aria-label={t('project.nav')} className="project-drawer">{navEl}</div>
+      </>) : navEl)}
+      <main className="project-main desk">
+        <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
+          {narrow && !write && (
+            <button type="button" ref={drawerBtn} className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}><SidebarIcon /></button>
+          )}
+          {write ? (
+            <>
+              <span>{doc?.title}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          ) : (
             <div role="group" aria-label={t('editor.mode')} className="mode-group">
               <button type="button" aria-pressed={false} title={t('editor.toWrite')} onClick={() => setMode('write')}>{t('editor.write')}</button>
               <button type="button" aria-pressed={true} onClick={() => setMode('revise')}>{t('editor.revise')}</button>
             </div>
-            <button type="button" className="btn-tool" disabled={!openId} onClick={() => run('snapshot.save')}>{t('snapshot.save')}</button>
-            <button type="button" className="btn-tool" disabled={!openId} onClick={() => run('snapshot.list')}>{t('snapshot.list')}</button>
-          </div>
-        )}
+          )}
+          <span>{wordsLabel(words)}</span>
+          <span role="status">{status}</span>
+          {write ? (
+            <button type="button" className="back slim-end" onClick={() => setMode('revise')}>{t('editor.toRevise')}</button>
+          ) : (
+            <span className="slim-end">
+              <button type="button" className="btn-icon" aria-label={t('snapshot.save')} title={t('snapshot.save')} disabled={!openId} onClick={() => run('snapshot.save')}><CameraIcon /></button>
+              <button type="button" className="btn-icon" aria-label={t('snapshot.list')} title={t('snapshot.list')} disabled={!openId} onClick={() => run('snapshot.list')}><ClockIcon /></button>
+            </span>
+          )}
+        </div>
         <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
@@ -456,12 +526,6 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
               } : undefined} />
           )}
         </div>
-        {!write && (
-          <div className="project-footer">
-            <span>{wordsLabel(words)}</span>
-            <span role="status">{status}</span>
-          </div>
-        )}
       </main>
       {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import type { SnapshotRow } from '../app/core';
 import { formatWhen } from '../app/format';
 import { t } from '../i18n/en';
+import { expectDesignRules } from '../test/designRules';
 import { NameSnapshotDialog, SnapshotList } from './SnapshotDialogs';
 
 afterEach(cleanup);
@@ -65,4 +66,13 @@ it('Tab and Shift+Tab stay inside the dialog', async () => {
   expect(document.activeElement).toBe(restore);
   await user.tab({ shift: true });
   expect(document.activeElement).toBe(close);
+});
+
+it('both dialogs follow the design rules', () => {
+  const rows: SnapshotRow[] = [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }];
+  const a = render(<NameSnapshotDialog onSave={vi.fn()} onCancel={vi.fn()} />);
+  expectDesignRules(a.container);
+  cleanup();
+  const b = render(<SnapshotList rows={rows} onRestore={vi.fn()} onClose={vi.fn()} />);
+  expectDesignRules(b.container);
 });

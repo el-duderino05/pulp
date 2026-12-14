@@ -7,10 +7,11 @@ import Library from './Library';
 import LibraryTrash from './LibraryTrash';
 import { open } from '@tauri-apps/plugin-dialog';
 import { t } from '../i18n/en';
+import { expectDesignRules } from '../test/designRules';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
-afterEach(() => { cleanup(); clearMocks(); });
+afterEach(() => { cleanup(); clearMocks(); localStorage.clear(); });
 
 const rows = [
   { id: 'a', name: 'The Harbour', path: 'D:/Pulp/Projects/The Harbour', tooNew: false, lastOpened: '2026-11-12T09:12:00Z', external: false, missing: false, unreadable: false },
@@ -171,4 +172,79 @@ it('on Android the library trash says deletion is final', async () => {
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+it('shows projects as books by default and switches to a list that persists', async () => {
+  mock();
+  const { container, unmount } = render(<Library onOpen={vi.fn()} />);
+  await screen.findByText('The Harbour');
+  expect(container.querySelectorAll('.book').length).toBe(3);
+  expect(container.querySelector('.list')).toBeNull();
+  expect(container.querySelector('.book .book-title')).toBeTruthy();
+  const group = screen.getByRole('group', { name: t('library.viewLabel') });
+  expect(within(group).getByRole('button', { name: t('library.viewBooks') }).getAttribute('aria-pressed')).toBe('true');
+  expectDesignRules(container);
+
+  await userEvent.click(within(group).getByRole('button', { name: t('library.viewList') }));
+  expect(container.querySelectorAll('.list > li').length).toBe(3);
+  expect(container.querySelector('.book')).toBeNull();
+  expect(localStorage.getItem('pulp.library.view')).toBe('list');
+  expectDesignRules(container);
+
+  unmount();
+  const again = render(<Library onOpen={vi.fn()} />);
+  await screen.findByText('The Harbour');
+  expect(again.container.querySelector('.list')).toBeTruthy();
+});
+
+it('New project is the only main button, then Create is', async () => {
+  mock();
+  const { container } = render(<Library onOpen={vi.fn()} />);
+  const header = await screen.findByRole('button', { name: 'New project' });
+  expect(container.querySelectorAll('.btn-main').length).toBe(1);
+  expect(header.classList.contains('btn-main')).toBe(true);
+  await userEvent.click(header);
+  const mains = container.querySelectorAll('.btn-main');
+  expect(mains.length).toBe(1);
+  expect(mains[0].textContent).toBe('Create');
+  expect(screen.getByRole('button', { name: 'New project' }).classList.contains('btn')).toBe(true);
+  expectDesignRules(container);
+});
+
+it.each(['books', 'list'])('missing and unreadable projects show their reason with an icon (%s)', async (view) => {
+  localStorage.setItem('pulp.library.view', view);
+  mockIPC((cmd) => cmd === 'list_projects' ? [
+    { ...rows[0], name: 'Gone', missing: true },
+    { ...rows[1], name: 'Broken', unreadable: true },
+  ] : null);
+  const { container } = render(<Library onOpen={vi.fn()} />);
+  const gone = (await screen.findByText('Gone')).closest('li')!;
+  expect(within(gone).getByText(t('library.cantFind', { path: rows[0].path }))).toBeTruthy();
+  expect(gone.querySelector('svg')).toBeTruthy();
+  const broken = screen.getByText('Broken').closest('li')!;
+  expect(within(broken).getByText(t('library.cantRead', { path: rows[1].path }))).toBeTruthy();
+  expect(broken.querySelector('.meta svg, .book-meta svg')).toBeTruthy();
+  expectDesignRules(container);
+});
+
+it('empty Library shows the shelf line with a books drawing', async () => {
+  mockIPC((cmd) => (cmd === 'list_projects' ? [] : null));
+  const { container } = render(<Library onOpen={vi.fn()} />);
+  const line = await screen.findByText(t('library.empty'));
+  expect(t('library.empty')).toBe('No projects yet. Start one, and it will sit here like a book on a shelf.');
+  expect(line.closest('.empty')?.querySelector('svg')).toBeTruthy();
+  expectDesignRules(container);
+});
+
+it('still opens, in books view, when localStorage throws', async () => {
+  mock();
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+  const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+  try {
+    const { container } = render(<Library onOpen={vi.fn()} />);
+    await screen.findByText('The Harbour');
+    expect(container.querySelector('.book')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: t('library.viewList') }));
+    expect(container.querySelector('.list')).toBeTruthy();
+  } finally { get.mockRestore(); set.mockRestore(); }
 });

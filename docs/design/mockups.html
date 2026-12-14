@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulp design direction</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/phosphor-light.css">
+<style>
+:root{color-scheme:light dark;--pg:light-dark(#E9E4DA,#171513);--pgink:light-dark(#24211D,#ECE6DA);--pgmuted:light-dark(#5F5950,#A99F91);--pgteal:light-dark(#2F5D62,#86B7B5);
+--g1:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42 0 0 0 0 .35 0 0 0 0 .27 0 0 0 .9 -.35'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.32'/></svg>");
+--g2:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42 0 0 0 0 .35 0 0 0 0 .27 0 0 0 .9 -.4'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.14'/></svg>")}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--g1),var(--pg);color:var(--pgink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:40px 20px 80px}
+h1,h2{font-family:Gelasio,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:26px;margin-top:56px}
+.lede{max-width:68ch;color:var(--pgmuted);margin:12px 0 0}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:20px 0 0;font-size:15px}.nav a{color:var(--pgteal)}
+.cap{max-width:72ch;color:var(--pgmuted);margin:8px 0 16px;font-size:15px}
+.note{font-size:13px;color:var(--pgmuted);margin-top:6px}
+.fitw{position:relative;overflow:hidden;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.12),0 18px 40px rgba(0,0,0,.12)}
+.fit{width:1180px;transform-origin:0 0;position:absolute;top:0;left:0}
+/* themes */
+.t-light{--desk:#ECE7DE;--panel:#E5DFD3;--sheet:#FBF9F4;--ink:#24211D;--muted:#5F5950;--hair:#D6CFC2;--teal:#2F5D62;--tint:#D7E2DF;--wax:#6E2420;--onwax:#FBF3EE;--ochre:#7E5410;--otint:#F3E7CC;--sh:0 1px 2px rgba(70,50,30,.08),0 10px 30px rgba(70,50,30,.10);
+--p1:#96691A;--p2:#A04B2A;--p3:#9A5850;--p4:#62764F;--p5:#56683F;--p6:#556B80;--p7:#76506B;--p8:#6E5B48}
+.t-dark{--desk:#1E1B18;--panel:#24201C;--sheet:#2B2723;--ink:#ECE6DA;--muted:#A99F91;--hair:#3A342E;--teal:#86B7B5;--tint:#2C3B3A;--wax:#9C3A32;--onwax:#FBF3EE;--ochre:#DDAE58;--otint:#3A3020;--sh:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);
+--p1:#D2A54E;--p2:#D27A58;--p3:#CF928A;--p4:#9DB38C;--p5:#8FA272;--p6:#8EA4BA;--p7:#B48BA8;--p8:#AE9984}
+.app{color:var(--ink);font:14px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif;background:var(--g1),var(--desk);display:grid;height:700px;overflow:hidden;position:relative}
+.app i[class^=ph]{font-size:18px;line-height:1;vertical-align:-3px}
+.panel{background:var(--g1),var(--panel);padding:14px 10px;overflow:hidden}
+.pname{display:flex;align-items:center;gap:8px;padding:4px 8px 12px;font:600 17px Gelasio,serif}
+.pname i{color:var(--muted)}.pname .sp{flex:1}
+.tree{list-style:none;margin:0;padding:0}.tree li{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:3px;white-space:nowrap}
+.tree li.sel{background:var(--tint);color:var(--ink);box-shadow:inset 2px 0 0 var(--teal)}
+.tree .d1{padding-left:24px}.tree .d2{padding-left:40px}.tree .grp{margin-top:10px;color:var(--muted);font-size:12px;height:24px}
+.tree .w{margin-left:auto;font-size:12px;color:var(--muted)}
+.c1{color:var(--p1)}.c2{color:var(--p2)}.c3{color:var(--p3)}.c4{color:var(--p4)}.c5{color:var(--p5)}.c6{color:var(--p6)}.c7{color:var(--p7)}.c8{color:var(--p8)}.cm{color:var(--muted)}
+.mid{display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:6px;height:48px;padding:0 16px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--hair);border-radius:3px;overflow:hidden;font-size:13px}.seg span{padding:4px 12px}.seg .on{background:var(--tint);color:var(--teal);font-weight:700}
+.ib{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:3px}.ib.on{color:var(--teal);background:var(--tint)}
+.grow{flex:1}.saved{font-size:13px;display:flex;align-items:center;gap:4px}
+.desk{flex:1;overflow:hidden;padding:8px 40px 0;display:flex;justify-content:center}
+.sheet{background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:2px;width:640px;padding:56px 72px;position:relative;font:18px/1.6 Gelasio,serif;color:var(--ink)}
+.sheet h3{font:600 28px/1.15 Gelasio,serif;margin:0 0 6px}.sheet .meta{font:13px "Atkinson Hyperlegible",sans-serif;color:var(--muted);margin-bottom:28px}
+.sheet p{margin:0 0 14px}
+mark.selx{background:var(--tint);color:inherit}
+mark.com{background:none;border-bottom:2px solid var(--p1);color:inherit}
+.fbar{position:absolute;display:flex;gap:2px;background:var(--ink);color:var(--desk);border-radius:3px;padding:3px;box-shadow:var(--sh);font:14px sans-serif}
+.fbar span{width:30px;height:28px;display:grid;place-items:center}.fbar i{color:var(--desk)}
+.marg{position:absolute;right:-34px;color:var(--p1)}
+.side{background:var(--g1),var(--panel);padding:18px 18px;overflow:hidden}
+.side h4{font:600 22px Gelasio,serif;margin:0}.lab{font-size:12px;color:var(--muted);margin:16px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--hair);border-radius:99px;padding:1px 10px;font-size:12px;display:inline-flex;gap:4px;align-items:center}
+.lst{list-style:none;margin:0;padding:0}.lst li{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--hair);align-items:center}.lst li span:last-child{margin-left:auto;color:var(--muted);font-size:12px}
+a.ln{color:var(--teal);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.btn{font:inherit;font-size:14px;height:36px;padding:0 14px;border-radius:3px;border:1px solid var(--hair);background:var(--sheet);color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.btn.main{background:var(--wax);color:var(--onwax);border-color:var(--wax);font-weight:700}
+.btn.out{background:none;border-color:var(--muted)}
+.err{display:flex;gap:10px;border:1px solid var(--ochre);background:var(--otint);color:var(--ink);border-radius:3px;padding:10px 12px;font-size:14px}.err i{color:var(--ochre);font-size:20px!important}
+/* write */
+.write{grid-template-rows:1fr 34px}.write .desk{padding-top:56px}
+.write .sheet{box-shadow:none;background:transparent;padding:0;width:620px}
+.tgt{display:flex;align-items:center;gap:12px;padding:0 24px;color:var(--muted);font-size:12px}.tgt .tr{flex:0 0 160px;height:3px;background:var(--hair);border-radius:2px}.tgt .tr b{display:block;height:100%;width:62%;background:var(--teal);border-radius:2px}
+.fade{position:absolute;top:14px;right:20px;color:var(--muted);opacity:.45;font-size:12px;display:flex;gap:10px;align-items:center}
+/* library */
+.lib{grid-template-rows:64px 1fr 40px;height:440px}
+.top{display:flex;align-items:center;gap:12px;padding:0 32px}
+.word{font:600 26px Gelasio,serif;color:var(--teal);margin-right:auto}
+.books{display:flex;gap:28px;padding:24px 48px;align-items:flex-end;flex-wrap:wrap}
+.book{width:170px;height:240px;background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:2px 3px 3px 2px;position:relative;padding:20px 16px 14px 28px;display:flex;flex-direction:column}
+.book:before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;background:var(--sp);border-radius:2px 0 0 2px}
+.book b{font:600 19px/1.2 Gelasio,serif}.book small{color:var(--muted);font-size:12px}.book .ft{margin-top:auto;font-size:12px;color:var(--muted)}
+.book.new{background:none;box-shadow:none;border:1px dashed var(--muted);align-items:center;justify-content:center;color:var(--muted);padding:16px}.book.new:before{display:none}
+.foot{display:flex;align-items:center;gap:6px;padding:0 32px;color:var(--muted);font-size:13px}
+/* board */
+.board{grid-template-rows:48px 1fr;height:520px}.cards{position:relative}
+.card{position:absolute;width:190px;background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:3px;padding:12px 14px 12px;font-size:13px;border-top:4px solid var(--pc,var(--hair))}
+.card b{display:block;font:600 15px Gelasio,serif;margin-bottom:4px}
+.cards svg{position:absolute;inset:0;width:100%;height:100%}
+/* phones */
+.phones{display:flex;flex-wrap:wrap;gap:28px}
+.ph{width:330px;height:680px;border-radius:30px;padding:10px;background:#141210;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.ph .app{height:100%;border-radius:22px;grid-template-rows:52px 1fr}
+.ph .bar{padding:0 10px}.ph .sheet{width:100%;box-shadow:none;padding:24px 22px;font-size:17px;border-radius:0}.ph .desk{padding:0}
+.drawer{position:absolute;inset:0;display:flex}.drawer .panel{width:82%;box-shadow:4px 0 24px rgba(0,0,0,.18);padding-top:20px}.drawer .dim{flex:1;background:rgba(20,15,10,.35)}
+/* pieces */
+.pieces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.pc{border-radius:4px;padding:20px;box-shadow:0 2px 6px rgba(0,0,0,.1)}.pc h5{margin:0 0 12px;font:600 15px Gelasio,serif}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sw{width:44px;height:44px;border-radius:3px;background:var(--b);margin:0 auto}.swl{font-size:12px;color:var(--muted);text-align:center;width:58px;white-space:nowrap}
+.empty{text-align:center;padding:12px;color:var(--muted)}.empty svg{width:96px;height:64px;stroke:var(--muted);fill:none;stroke-width:1.2}.empty p{font:16px Gelasio,serif;margin:6px 0 0}
+@media (prefers-reduced-motion:no-preference){.fit{transition:transform .15s ease-out}}
+</style>
+</head>
+<body>
+<main>
+<h1>Pulp: design direction</h1>
+<p class="lede">Quiet paper when you write, an organised writer's desk when you revise. Soft pigments on faintly grained paper, ink teal for "you are here", and one dark sealing-wax button for the main action on each screen. The rules behind these screens are in <code>DESIGN.md</code>.</p>
+<nav class="nav"><a href="#library">Library</a><a href="#revise">Revise</a><a href="#write">Write</a><a href="#profile">Profile</a><a href="#note">Note</a><a href="#board">Board</a><a href="#phone">Phone</a><a href="#pieces">Pieces</a></nav>
+
+<h2 id="library">Library</h2>
+<p class="cap">Projects as books, each with its pigment as a spine. The only wax-red button is <em>New project</em>. Where the library lives, and that it's in a sync folder, is always shown at the bottom.</p>
+<div class="fitw"><div class="fit">
+<div class="app lib t-light">
+ <div class="top"><span class="word">Pulp</span><span class="ib"><i class="ph-light ph-magnifying-glass"></i></span><span class="seg"><span class="on">Books</span><span>List</span></span><button class="btn main"><i class="ph-light ph-plus"></i>New project</button></div>
+ <div><div style="padding:16px 48px 0"><h3 style="font:600 28px Gelasio,serif;margin:0">Your projects</h3></div>
+ <div class="books">
+  <div class="book" style="--sp:var(--p2)"><b>The Harbour Lights</b><small>Novel</small><div class="ft">84,210 words<br>Opened today</div></div>
+  <div class="book" style="--sp:var(--p6)"><b>Salt and Iron</b><small>Screenplay</small><div class="ft">22,940 words<br>Opened 3 days ago</div></div>
+  <div class="book" style="--sp:var(--p7)"><b>Letters to Inês</b><small>Poetry</small><div class="ft">6,120 words<br>Opened last week</div></div>
+  <div class="book" style="--sp:var(--p5)"><b>Coastal Memory</b><small>Thesis</small><div class="ft">31,005 words<br>Opened 12 Nov</div></div>
+  <div class="book new"><i class="ph-light ph-plus" style="font-size:24px"></i><span>New project</span></div>
+ </div></div>
+ <div class="foot"><i class="ph-light ph-cloud"></i>Library: Documents › Pulp · inside OneDrive</div>
+</div></div></div>
+<p class="note">All titles and text on this page are sample content.</p>
+
+<h2 id="revise">Revise mode</h2>
+<p class="cap">Tree on the left with icons in each item's pigment, the sheet in the middle, and the slim bar above it. Text is selected, so the small formatting bar floats over it. The side panel has been opened to show a character; by default it stays closed.</p>
+<div id="rev-light"></div>
+<p class="cap" style="margin-top:28px">The same screen at night: warm charcoal, off-white text and a lighter teal.</p>
+<div id="rev-dark"></div>
+
+<h2 id="write">Write mode</h2>
+<p class="cap">Full screen. The sheet's edges fade away, leaving text on paper and a thin daily target at the bottom. The way back to Revise stays faintly visible in the corner.</p>
+<div id="wr-light"></div>
+<div style="height:28px"></div>
+<div id="wr-dark"></div>
+
+<h2 id="profile">Character profile</h2>
+<p class="cap">A profile is a sheet too, with its facts at the top and free writing below. "Appears in" and "Links here" sit in the side panel, filled from the manuscript.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-light" style="grid-template-columns:250px 1fr 290px">
+ <div class="panel" data-tree="ana"></div>
+ <div class="mid"><div class="bar"><span>Characters › Ana Ferreira</span><span class="grow"></span><span class="ib"><i class="ph-light ph-chat-circle"></i></span><span class="ib on"><i class="ph-light ph-sidebar-simple"></i></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk"><div class="sheet">
+  <div style="display:flex;gap:22px;align-items:flex-start">
+   <div style="width:96px;height:120px;background:var(--p3);opacity:.85;border-radius:2px;display:grid;place-items:center;color:var(--sheet);font:600 30px Gelasio,serif;flex:none">AF</div>
+   <div><h3>Ana Ferreira</h3>
+    <div style="display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font:14px 'Atkinson Hyperlegible',sans-serif;margin-top:10px">
+     <span class="cm">Role</span><span>Harbour pilot's daughter</span><span class="cm">Age</span><span>34 at the start</span><span class="cm">Pronunciation</span><span>AH-na fer-RAY-ra</span><span class="cm">Lives in</span><a class="ln">Vila do Cais</a></div></div></div>
+  <p style="margin-top:28px"><b style="font-weight:600">Who she is.</b> Practical, watchful, slow to forgive. She kept her father's lights running after the accident and has never asked anyone for help with them.</p>
+  <p><b style="font-weight:600">What she wants.</b> To leave the town, though she has never said so aloud, not even to <a class="ln">Inês</a>.</p>
+ </div></div></div>
+ <div class="side"><div class="lab" style="margin-top:0">Appears in · The Harbour Lights</div>
+  <ul class="lst"><li><i class="ph-light ph-file-text c2"></i>1 · Low tide<span>POV</span></li><li><i class="ph-light ph-file-text c2"></i>3 · The night ferry<span>POV</span></li><li><i class="ph-light ph-file-text c1"></i>4 · Shutters<span>Featuring</span></li><li><i class="ph-light ph-file-text c4"></i>7 · The breakwater<span>POV</span></li></ul>
+  <div class="lab">Links here</div><ul class="lst"><li><i class="ph-light ph-user c6"></i>Tomás Reis<span>profile</span></li><li><i class="ph-light ph-note cm"></i>Ferry timetable, 1987<span>note</span></li></ul>
+  <div class="lab">Labels</div><div class="chips"><span class="chip">main cast</span><span class="chip">Part One</span></div></div>
+</div></div></div>
+
+<h2 id="note">Note</h2>
+<p class="cap">Notes use the same sheet, a little narrower, with tags and links. The side panel is closed here, as it is by default.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-light" style="grid-template-columns:250px 1fr">
+ <div class="panel" data-tree="note"></div>
+ <div class="mid"><div class="bar"><span>Notes › Ferry timetable, 1987</span><span class="grow"></span><span class="ib"><i class="ph-light ph-sidebar-simple"></i></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk"><div class="sheet" style="width:560px">
+  <h3>Ferry timetable, 1987</h3><div class="meta">Note · research · edited yesterday</div>
+  <p>The last crossing left the island at 21:40 in winter and arrived at 22:25, weather allowing. A late arrival in <a class="ln">The night ferry</a> fits a storm delay of about an hour.</p>
+  <p>Twelve passengers was the licensed limit for the small boat; the big one was laid up for repairs until March.</p>
+  <div class="chips" style="font-family:'Atkinson Hyperlegible',sans-serif"><span class="chip"><i class="ph-light ph-tag"></i>ferry</span><span class="chip"><i class="ph-light ph-tag"></i>1987</span><span class="chip"><i class="ph-light ph-tag"></i>Part One</span></div>
+ </div></div></div>
+</div></div></div>
+
+<h2 id="board">Board</h2>
+<p class="cap">Index cards on the same grained desk, each with an optional pigment strip. A corkboard background is saved for a later version.</p>
+<div class="fitw"><div class="fit">
+<div class="app board t-light">
+ <div class="bar" style="color:var(--ink)"><b style="font:600 17px Gelasio,serif">Plot board · Part One</b><span class="grow"></span><span class="ib"><i class="ph-light ph-plus"></i></span><span class="ib"><i class="ph-light ph-arrows-out-simple"></i></span><span class="saved" style="color:var(--muted)"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="cards">
+  <svg aria-hidden="true"><g stroke="var(--muted)" stroke-width="1.2" fill="none" stroke-dasharray="4 4"><path d="M250 120 C320 120 330 200 400 200"/><path d="M590 200 C660 200 670 110 740 110"/><path d="M590 230 C660 230 670 380 740 380"/><path d="M250 400 C320 400 330 260 400 260"/></g></svg>
+  <div class="card" style="left:60px;top:70px;--pc:var(--p2)"><b>Low tide</b>Ana checks the lights; first mention of the missing boat.</div>
+  <div class="card" style="left:400px;top:160px;--pc:var(--p2)"><b>The night ferry</b>Eleven passengers instead of twelve. Tomás arrives with nothing.</div>
+  <div class="card" style="left:740px;top:60px;--pc:var(--p1)"><b>Shutters</b>The town goes quiet; Inês notices Ana's coat pocket.</div>
+  <div class="card" style="left:740px;top:330px;--pc:var(--p4)"><b>The breakwater</b>Ana and Tomás walk out to the lights. What he knows.</div>
+  <div class="card" style="left:60px;top:350px"><b>Question</b>Who was the twelfth passenger? Decide before Part Two.</div>
+ </div>
+</div></div></div>
+
+<h2 id="phone">Phone</h2>
+<p class="cap">The page fills the screen under a slim bar. Swiping from the left edge, or tapping the chapter name, opens the tree as a drawer. There is no bottom tab bar.</p>
+<div class="phones">
+ <div class="ph"><div class="app t-light">
+  <div class="bar"><span class="ib"><i class="ph-light ph-list"></i></span><span class="grow" style="text-align:center;color:var(--ink)">3 · The night ferry <i class="ph-light ph-caret-down" style="font-size:13px"></i></span><span class="ib"><i class="ph-light ph-magnifying-glass"></i></span><span class="ib"><i class="ph-light ph-sidebar-simple"></i></span></div>
+  <div class="desk"><div class="sheet" data-prose="short"></div></div></div></div>
+ <div class="ph"><div class="app t-light">
+  <div class="bar"><span class="ib"><i class="ph-light ph-list"></i></span><span class="grow"></span></div>
+  <div class="desk"><div class="sheet" data-prose="short"></div></div>
+  <div class="drawer"><div class="panel" data-tree="phone"></div><div class="dim"></div></div></div></div>
+</div>
+
+<h2 id="pieces">Pieces</h2>
+<p class="cap">The colour roles in one place: one wax-red main action, ochre with an icon for problems, outlined buttons for anything destructive, the eight pigments, and an empty screen.</p>
+<div class="pieces">
+ <div class="pc app t-light" style="height:auto;display:block"><h5>Buttons</h5><div class="row"><button class="btn main">Export</button><button class="btn">Cancel</button><button class="btn out"><i class="ph-light ph-trash"></i>Move to trash</button></div>
+  <h5 style="margin-top:20px">Problem</h5><div class="err"><i class="ph-light ph-warning"></i><div><b>Couldn't save to that folder.</b><br>Your text is safe in Pulp's backup. Choose another folder or try again.</div></div></div>
+ <div class="pc app t-dark" style="height:auto;display:block"><h5>Buttons</h5><div class="row"><button class="btn main">Export</button><button class="btn">Cancel</button><button class="btn out"><i class="ph-light ph-trash"></i>Move to trash</button></div>
+  <h5 style="margin-top:20px">Problem</h5><div class="err"><i class="ph-light ph-warning"></i><div><b>Couldn't save to that folder.</b><br>Your text is safe in Pulp's backup. Choose another folder or try again.</div></div></div>
+ <div class="pc app t-light" style="height:auto;display:block"><h5>Item pigments</h5><div class="row" id="sw-l"></div><h5 style="margin-top:18px">At night</h5><div class="row t-dark" id="sw-d" style="background:var(--panel);padding:8px;border-radius:3px"></div></div>
+ <div class="pc app t-light" style="height:auto;display:block"><div class="empty"><svg viewBox="0 0 96 64" aria-hidden="true"><path d="M6 46h84M12 46v8M84 46v8M6 30h84"/><path d="M20 30V14h8v16M30 30V18h6v12"/><path d="M64 46l4-12h6l-4 12"/></svg><p>Nothing on the shelf yet.</p><span style="font-size:13px">Passages you cut will wait here.</span></div></div>
+</div>
+</main>
+<script>
+{
+const P=['Ochre','Rust','Rose clay','Sage','Moss','Slate','Plum','Umber'];
+for(const id of ['sw-l','sw-d'])document.getElementById(id).innerHTML=P.map((n,i)=>`<div><div class="sw" style="--b:var(--p${i+1})"></div><div class="swl">${n}</div></div>`).join('');
+const T=(sel,phone)=>`<div class="pname">The Harbour Lights<span class="sp"></span><i class="ph-light ph-cloud" title="In a sync folder"></i></div><ul class="tree">
+<li><i class="ph-light ph-books c8"></i>The Harbour Lights<span class="w">84k</span></li>
+<li class="d1"><i class="ph-light ph-folder-simple cm"></i>Part One</li>
+<li class="d2"><i class="ph-light ph-file-text c2"></i>1 · Low tide<span class="w">3.1k</span></li>
+<li class="d2"><i class="ph-light ph-file-text c4"></i>2 · Inês</li>
+<li class="d2 ${sel=='ch3'?'sel':''}"><i class="ph-light ph-file-text c2"></i>3 · The night ferry<span class="w">3.4k</span></li>
+<li class="d2"><i class="ph-light ph-file-text c1"></i>4 · Shutters</li>
+${phone?'':'<li class="d2"><i class="ph-light ph-file-text c6"></i>5 · What the pilot saw</li><li class="d2"><i class="ph-light ph-file-text c6"></i>6 · Salt</li>'}
+<li class="d1"><i class="ph-light ph-folder-simple cm"></i>Part Two</li>
+<li class="grp">Profiles</li>
+<li class="d1 ${sel=='ana'?'sel':''}"><i class="ph-light ph-user c3"></i>Ana Ferreira</li>
+<li class="d1"><i class="ph-light ph-user c6"></i>Tomás Reis</li>
+<li class="d1"><i class="ph-light ph-map-pin c5"></i>Vila do Cais</li>
+<li class="grp">Notes</li>
+<li class="d1 ${sel=='note'?'sel':''}"><i class="ph-light ph-note c8"></i>Ferry timetable, 1987</li>
+<li class="d1"><i class="ph-light ph-note cm"></i>Lighthouse wiring</li></ul>`;
+document.querySelectorAll('[data-tree]').forEach(e=>{const v=e.dataset.tree;e.innerHTML=T(v=='phone'?'ch3':v,v=='phone')});
+const prose=(sel)=>`<p>The ferry came in late, its lamps swinging low over the water, and Ana counted the passengers as they stepped onto the quay. Eleven. One fewer than the harbour master had promised.</p>
+<p>She folded the list into her coat. Behind her the town was already closing its shutters, one window at a time, as if someone were walking down the hill switching off the evening.</p>
+<p>Tomás was the last off. He carried nothing, ${sel?'<mark class="selx">which was the first wrong thing</mark>':'which was the first wrong thing'}, and he looked straight at her, which was the second.</p>
+<p>“You kept the light on,” he said.</p>
+<p>Ana didn't answer. Out past the breakwater the <mark class="com">harbour lights</mark> blinked their two slow beats, green and then red, the way they had every night since her father had wired them.</p>`;
+document.querySelectorAll('[data-prose]').forEach(e=>e.innerHTML=`<h3 style="font-size:22px">The night ferry</h3>`+prose(false).split('</p>').slice(0,3).join('</p>')+'</p>');
+const rev=(th)=>`<div class="fitw"><div class="fit"><div class="app t-${th}" style="grid-template-columns:250px 1fr 290px">
+<div class="panel">${T('ch3')}</div>
+<div class="mid"><div class="bar"><span class="seg"><span>Write</span><span class="on">Revise</span></span><span class="grow"></span>
+<span class="ib" title="Comment"><i class="ph-light ph-chat-circle"></i></span><span class="ib" title="Flag"><i class="ph-light ph-flag"></i></span><span class="ib" title="Rewrite"><i class="ph-light ph-swap"></i></span><span class="ib" title="Shelf"><i class="ph-light ph-archive"></i></span><span class="ib on" title="Side panel"><i class="ph-light ph-sidebar-simple"></i></span>
+<span style="width:1px;height:20px;background:var(--hair);margin:0 6px"></span><span style="font-size:13px">3,412 words</span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+<div class="desk"><div class="sheet"><h3>The night ferry</h3><div class="meta">Chapter 3 · Part One · POV Ana</div>${prose(true)}
+<div class="fbar"><span><i class="ph-light ph-text-b"></i></span><span><i class="ph-light ph-text-italic"></i></span><span><i class="ph-light ph-text-h"></i></span><span><i class="ph-light ph-link"></i></span><span><i class="ph-light ph-chat-circle"></i></span></div>
+<i class="ph-light ph-chat-circle marg" title="Comment"></i></div></div></div>
+<div class="side"><h4>Ana Ferreira</h4><div style="color:var(--muted);font-size:13px">Character · harbour pilot's daughter</div>
+<div class="lab">In this chapter</div><div class="chips"><span class="chip">POV</span><span class="chip">Featuring: Tomás Reis</span></div>
+<div class="lab">Appears in</div><ul class="lst"><li><i class="ph-light ph-file-text c2"></i>1 · Low tide<span>POV</span></li><li><i class="ph-light ph-file-text c1"></i>4 · Shutters<span>Featuring</span></li><li><i class="ph-light ph-file-text c4"></i>7 · The breakwater<span>POV</span></li></ul>
+<div class="lab">Comment on “harbour lights”</div><div style="font-size:13px;border-left:2px solid var(--p1);padding-left:10px">Set up the two colours earlier, in chapter 1?<div style="color:var(--muted);margin-top:4px">Gonçalo · Style · today</div></div>
+<div style="margin-top:18px"><a class="ln">Open profile</a></div></div></div></div></div>`;
+document.getElementById('rev-light').innerHTML=rev('light');document.getElementById('rev-dark').innerHTML=rev('dark');
+const wr=(th)=>`<div class="fitw"><div class="fit"><div class="app write t-${th}"><div class="fade"><span>Ctrl+E for Revise</span><i class="ph-light ph-corners-in"></i></div>
+<div class="desk"><div class="sheet"><h3>The night ferry</h3><div style="height:20px"></div>${prose(false).replace('<mark class="com">harbour lights</mark>','harbour lights')}</div></div>
+<div class="tgt"><span>Today</span><span class="tr"><b></b></span><span>1,240 of 2,000 words</span><span class="grow"></span><span>42 min</span></div></div></div></div>`;
+document.getElementById('wr-light').innerHTML=wr('light');document.getElementById('wr-dark').innerHTML=wr('dark');
+const fit=()=>document.querySelectorAll('.fitw').forEach(w=>{const f=w.firstElementChild,s=Math.min(1,w.clientWidth/1180);f.style.transform=`scale(${s})`;w.style.height=(f.offsetHeight*s)+'px'});
+const place=()=>document.querySelectorAll('.fbar').forEach(b=>{const m=b.parentElement.querySelector('mark.selx'),c=b.parentElement.querySelector('.marg'),k=b.parentElement.querySelector('mark.com');b.style.top=(m.offsetTop-40)+'px';b.style.left=m.offsetLeft+'px';if(c&&k)c.style.top=k.offsetTop+'px'});
+const ro=new ResizeObserver(fit);ro.observe(document.body);place();fit();
+document.fonts.ready.then(()=>{place();fit()});
+}
+</script>
+</body>
+</html>

@@ -5,6 +5,7 @@ Pulp is a free, open-source, community-developed writing app and project organis
 ## Rules
 
 - Read `docs/specs/pulp-master-design.md` and the current milestone spec in `docs/specs/` before changing behaviour.
+- Read `DESIGN.md` before changing anything visual, and run its checklist (§9) on every new or changed screen.
 - `pulp-core` stays UI-free and does all I/O through `Storage`.
 - Use test-driven development: write the failing test first and watch it fail.
 - Commit with `git commit -s`.

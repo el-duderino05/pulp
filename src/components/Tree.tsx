@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
 import ContextMenu from './ContextMenu';
-import { DocumentIcon, FolderIcon } from './Icons';
+import { DocumentIcon, FolderIcon, TrashIcon, WarningIcon } from './Icons';
 
 export type TreeAction = 'open' | 'rename' | 'moveUp' | 'moveDown' | 'moveToFolder' | 'trash';
 type Row = { node: TreeNode; level: number; index: number; count: number; parent: string | null };
@@ -102,7 +102,7 @@ export default function Tree(p: {
 
   const menuItems = (r: Row) => {
     const act = (a: TreeAction) => () => onAction(a, r.node.id);
-    const trash = { label: t('command.trash'), danger: true, onSelect: act('trash') };
+    const trash = { label: t('command.trash'), danger: true, icon: <TrashIcon />, onSelect: act('trash') };
     return [
       { label: t('command.rename'), onSelect: act('rename') },
       { label: t('command.moveUp'), onSelect: act('moveUp'), disabled: r.index === 0 },
@@ -131,6 +131,7 @@ export default function Tree(p: {
               aria-selected={selected}
               aria-expanded={folder ? !collapsed.has(node.id) : undefined}
               aria-disabled={missing || undefined}
+              aria-label={missing ? t('project.missing') : undefined}
               aria-description={missing ? t('project.missingWhy') : undefined}
               title={missing ? t('project.missingWhy') : undefined}
               tabIndex={node.id === tabbable ? 0 : -1}
@@ -149,11 +150,15 @@ export default function Tree(p: {
               }}
             >
               {folder && <span aria-hidden="true" className="chev">{collapsed.has(node.id) ? '▸' : '▾'}</span>}
-              {folder ? <FolderIcon /> : <DocumentIcon color={selected ? 'var(--accent)' : 'var(--muted)'} />}
+              {missing ? <WarningIcon /> : folder ? <FolderIcon /> : <DocumentIcon color={selected ? 'var(--teal)' : 'var(--muted)'} />}
               {renamingId === node.id ? (
                 <RenameInput title={node.title} onDone={(v) => onRename?.(node.id, v)} />
               ) : (
-                <span className="tree-title">{missing ? t('project.missing') : node.title}</span>
+                missing ? (
+                <span className="tree-title">{t('project.missing')}<span className="tree-why">{t('project.missingWhy')}</span></span>
+              ) : (
+                <span className="tree-title">{node.title}</span>
+              )
               )}
             </div>
             {menuId === node.id && (

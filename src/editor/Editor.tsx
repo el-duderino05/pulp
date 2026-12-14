@@ -75,7 +75,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   }), [editor]);
 
   return (
-    <article>
+    <article className="sheet">
       <h1>{doc.title}</h1>
       <EditorContent editor={editor} className="editor-body" />
     </article>
