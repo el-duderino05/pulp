@@ -8,11 +8,12 @@ use unicode_normalization::UnicodeNormalization;
 use crate::brand::MANIFEST_FILE;
 use crate::filename::{slugify, unique_name};
 use crate::header::{
-    DocKind, HeaderError, ItemFile, ItemHeader, ProfileKind, parse_markdown_item, profile_body,
-    render_markdown_item,
+    DocKind, HeaderError, ItemFile, ItemHeader, ItemType, ProfileKind, parse_markdown_item,
+    profile_body, render_markdown_item,
 };
 use crate::id::Id;
 use crate::manifest::{FolderNode, Manifest, Node};
+use crate::profile::{ProfileField, ProfileNames, profile_facts, set_profile_facts};
 use crate::project::{Project, ProjectError};
 use crate::storage::{ErrorCause, RelPath, Storage};
 use crate::text::normalize_text;
@@ -235,6 +236,27 @@ impl<S: Storage> Project<S> {
     pub fn save_body(&mut self, id: &Id, body: &str) -> Result<(), ProjectError> {
         let (path, mut item) = self.read_verified(id)?;
         item.body = normalize_text(body);
+        let text = render_markdown_item(&item);
+        self.storage.write_atomic(&path, text.as_bytes())?;
+        Ok(())
+    }
+
+    /// Replaces the names and fields of a profile, keeping its body. Refuses,
+    /// writing nothing, when the facts in the file are not editable.
+    pub fn save_profile_facts(
+        &mut self,
+        id: &Id,
+        names: Option<&ProfileNames>,
+        fields: &[ProfileField],
+    ) -> Result<(), ProjectError> {
+        let (path, mut item) = self.read_verified(id)?;
+        if item.header.item_type != ItemType::Profile || !profile_facts(&item.header).editable {
+            return Err(HeaderError::Invalid(
+                "profile facts are not in a form Pulp can edit".into(),
+            )
+            .into());
+        }
+        set_profile_facts(&mut item.header, names, fields);
         let text = render_markdown_item(&item);
         self.storage.write_atomic(&path, text.as_bytes())?;
         Ok(())

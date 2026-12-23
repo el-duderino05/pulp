@@ -122,3 +122,16 @@ fn an_unknown_profile_kind_is_read_and_kept() {
     let out = render_markdown_item(&parse_markdown_item(&text).unwrap());
     assert!(out.contains("profileKind: contact\n"));
 }
+
+#[test]
+fn place_and_item_default_fields_and_kinds_parse_back() {
+    assert_eq!(ProfileKind::Place.default_fields(), ["Location"]);
+    assert!(ProfileKind::Item.default_fields().is_empty());
+    for k in [
+        ProfileKind::Character,
+        ProfileKind::Place,
+        ProfileKind::Item,
+    ] {
+        assert_eq!(ProfileKind::parse(k.as_str()), Some(k));
+    }
+}
