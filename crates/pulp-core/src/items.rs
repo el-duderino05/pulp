@@ -8,7 +8,8 @@ use unicode_normalization::UnicodeNormalization;
 use crate::brand::MANIFEST_FILE;
 use crate::filename::{slugify, unique_name};
 use crate::header::{
-    DocKind, HeaderError, ItemFile, ItemHeader, parse_markdown_item, render_markdown_item,
+    DocKind, HeaderError, ItemFile, ItemHeader, ProfileKind, parse_markdown_item, profile_body,
+    render_markdown_item,
 };
 use crate::id::Id;
 use crate::manifest::{FolderNode, Manifest, Node};
@@ -105,16 +106,42 @@ impl<S: Storage> Project<S> {
         Ok(self.read_verified(id)?.1)
     }
 
-    /// Creates an empty document in `folder`. The file is named after the
-    /// title and never replaces anything already on disk.
+    /// Creates an empty document in `folder`.
     pub fn create_document(
         &mut self,
         folder: &Id,
         title: &str,
         kind: DocKind,
     ) -> Result<Id, ProjectError> {
+        self.create_item(folder, ItemHeader::new_document(title, kind), "")
+    }
+
+    /// Creates an empty note in `folder`.
+    pub fn create_note(&mut self, folder: &Id, title: &str) -> Result<Id, ProjectError> {
+        self.create_item(folder, ItemHeader::new_note(title), "")
+    }
+
+    /// Creates a profile in `folder` with the default sections of its kind.
+    pub fn create_profile(
+        &mut self,
+        folder: &Id,
+        title: &str,
+        kind: ProfileKind,
+    ) -> Result<Id, ProjectError> {
+        let header = ItemHeader::new_profile(title, kind);
+        self.create_item(folder, header, &profile_body(kind))
+    }
+
+    /// Creates an item in `folder`. The file is named after the title and
+    /// never replaces anything already on disk.
+    pub fn create_item(
+        &mut self,
+        folder: &Id,
+        mut header: ItemHeader,
+        body: &str,
+    ) -> Result<Id, ProjectError> {
         let dir = self.disk_dir(Some(folder))?;
-        let title = normalize_text(title);
+        header.title = normalize_text(&header.title);
         let made_dir = !self.storage.exists(&dir);
         if made_dir {
             self.storage.create_dir_all(&dir)?;
@@ -126,17 +153,16 @@ impl<S: Storage> Project<S> {
                 return Err(e);
             }
         };
-        let name = self.pick_name(&dir, &slugify(&title), "md", entries, None, true);
+        let name = self.pick_name(&dir, &slugify(&header.title), "md", entries, None, true);
         let path = dir.join(&name);
         if self.storage.exists(&path) {
             self.drop_dir(&dir, made_dir);
             return Err(ProjectError::Exists(path));
         }
-        let header = ItemHeader::new_document(&title, kind);
         let id = header.id.clone();
         let text = render_markdown_item(&ItemFile {
             header,
-            body: String::new(),
+            body: body.to_string(),
         });
         if let Err(e) = self.storage.write_atomic(&path, text.as_bytes()) {
             self.drop_dir(&dir, made_dir);
@@ -790,7 +816,7 @@ mod tests {
         assert!(d.path().join("notes-2").is_dir());
         assert_eq!(p.manifest().folder(&id).unwrap().path, "notes-2");
         assert_eq!(read(d.path(), "notes/keep.txt"), b"mine");
-        assert_eq!(p.manifest().tree.len(), 2);
+        assert_eq!(p.manifest().tree.len(), 5);
         let (reopened, _) = Project::open(FsStorage::new(d.path())).unwrap();
         assert_eq!(reopened.manifest().folder(&id).unwrap().title, "Notes");
     }

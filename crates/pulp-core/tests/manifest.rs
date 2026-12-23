@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-use pulp_core::{id::Id, manifest::*, schema::*};
+use pulp_core::{
+    brand::MANIFEST_FILE, id::Id, manifest::*, project::Project, schema::*, storage::FsStorage,
+};
 
 #[test]
 fn new_manifest_has_defaults() {
@@ -66,4 +68,44 @@ fn too_new_manifest_is_refused() {
     let mut v: serde_json::Value = serde_json::from_str(&Manifest::new("X").to_json()).unwrap();
     v["minReader"] = serde_json::json!(2);
     assert!(Manifest::load(&serde_json::to_string(&v).unwrap()).is_err());
+}
+
+#[test]
+fn new_manifest_has_four_folders() {
+    let (titles, paths): (Vec<_>, Vec<_>) = Manifest::new("X")
+        .tree
+        .iter()
+        .map(|n| match n {
+            Node::Folder(f) => (f.title.clone(), f.path.clone()),
+            _ => panic!("only folders at the top level"),
+        })
+        .unzip();
+    assert_eq!(titles, ["Manuscript", "Characters", "Places", "Notes"]);
+    assert_eq!(paths, ["manuscript", "characters", "places", "notes"]);
+}
+
+#[test]
+fn create_makes_the_folders_on_disk() {
+    let d = tempfile::tempdir().unwrap();
+    Project::create(FsStorage::new(d.path()), "X").unwrap();
+    assert!(d.path().join("characters").is_dir());
+    assert!(d.path().join("places").is_dir());
+}
+
+#[test]
+fn open_does_not_add_folders_to_old_projects() {
+    let d = tempfile::tempdir().unwrap();
+    let mut old = Manifest::new("X");
+    old.tree.truncate(1);
+    let bytes = old.to_json().into_bytes();
+    std::fs::write(d.path().join(MANIFEST_FILE), &bytes).unwrap();
+    for dir in ["manuscript", ".history", ".trash", ".templates"] {
+        std::fs::create_dir(d.path().join(dir)).unwrap();
+    }
+    let (p, report) = Project::open(FsStorage::new(d.path())).unwrap();
+    assert_eq!(p.manifest().tree.len(), 1);
+    assert_eq!(std::fs::read(d.path().join(MANIFEST_FILE)).unwrap(), bytes);
+    assert!(!d.path().join("characters").exists());
+    assert!(!d.path().join("places").exists());
+    assert!(report.recreated_dirs.is_empty());
 }

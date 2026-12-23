@@ -13,8 +13,10 @@ use crate::storage::{RelPath, Storage, StorageError, is_temp_name};
 use crate::text::normalize_text;
 use crate::version::{VersionError, check_readable};
 
-pub const PROJECT_DIRS: [&str; 6] = [
+pub const PROJECT_DIRS: [&str; 8] = [
     "manuscript",
+    "characters",
+    "places",
     "notes",
     "assets",
     "shelf",

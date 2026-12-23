@@ -16,11 +16,19 @@ fn n(tree: &[TreeNode]) -> Vec<(&str, NodeKind)> {
 }
 
 #[test]
-fn new_project_tree_is_manuscript_only() {
+fn new_project_tree_is_the_four_folders() {
     let (_d, p, _) = setup();
     let t = p.tree();
-    assert_eq!(n(&t), vec![("Manuscript", NodeKind::Folder)]);
-    assert!(t[0].children.is_empty());
+    assert_eq!(
+        n(&t),
+        vec![
+            ("Manuscript", NodeKind::Folder),
+            ("Characters", NodeKind::Folder),
+            ("Places", NodeKind::Folder),
+            ("Notes", NodeKind::Folder)
+        ]
+    );
+    assert!(t.iter().all(|f| f.children.is_empty()));
 }
 
 #[test]

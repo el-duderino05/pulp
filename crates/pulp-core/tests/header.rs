@@ -64,3 +64,61 @@ fn newer_reader_versions_are_refused() {
         })
     ));
 }
+
+#[test]
+fn profile_body_lists_default_sections() {
+    assert_eq!(
+        profile_body(ProfileKind::Place),
+        "## About\n\n## Description\n\n## History\n\n## Remarks\n"
+    );
+    assert_eq!(
+        profile_body(ProfileKind::Item),
+        "## About\n\n## Description\n\n## Remarks\n"
+    );
+    assert!(profile_body(ProfileKind::Character).starts_with(
+        "## About\n\n## Backstory\n\n## Relevance\n\n## Themes\n\n## Subtext\n\n## Narrative arc\n\n## Inspirations\n\n## Remarks\n"
+    ));
+}
+
+#[test]
+fn new_profile_writes_profile_kind_and_fields_never_kind() {
+    let text = render_markdown_item(&ItemFile {
+        header: ItemHeader::new_profile("Ana", ProfileKind::Character),
+        body: String::new(),
+    });
+    assert!(text.contains("profileKind: character"));
+    assert!(!text.lines().any(|l| l.starts_with("kind:")));
+    let h = parse_markdown_item(&text).unwrap().header;
+    let fields = h.extra["fields"].as_sequence().unwrap();
+    let pairs: Vec<_> = fields
+        .iter()
+        .map(|f| (f["label"].as_str().unwrap(), f["value"].as_str().unwrap()))
+        .collect();
+    assert_eq!(pairs, vec![("Age", ""), ("Occupation", "")]);
+    assert!(!h.extra.contains_key("names"));
+}
+
+#[test]
+fn one_a_rules_read_1b_fixtures() {
+    let profile = include_str!("fixtures/1b-profile.md");
+    let note = include_str!("fixtures/1b-note.md");
+    for (text, item_type) in [(profile, ItemType::Profile), (note, ItemType::Note)] {
+        let f = parse_markdown_item(text).unwrap();
+        assert_eq!(f.header.item_type, item_type);
+        if item_type == ItemType::Profile {
+            assert!(f.header.extra.contains_key("names"));
+            assert!(f.header.extra.contains_key("fields"));
+        }
+        let back = parse_markdown_item(&render_markdown_item(&f)).unwrap();
+        assert_eq!(back.header, f.header);
+    }
+}
+
+#[test]
+fn an_unknown_profile_kind_is_read_and_kept() {
+    assert_eq!(ProfileKind::parse("contact"), None);
+    let text = include_str!("fixtures/1b-profile.md")
+        .replace("profileKind: character", "profileKind: contact");
+    let out = render_markdown_item(&parse_markdown_item(&text).unwrap());
+    assert!(out.contains("profileKind: contact\n"));
+}

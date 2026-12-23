@@ -32,6 +32,67 @@ pub enum DocKind {
     StagePlay,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileKind {
+    Character,
+    Place,
+    Item,
+}
+
+impl ProfileKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ProfileKind::Character => "character",
+            ProfileKind::Place => "place",
+            ProfileKind::Item => "item",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ProfileKind> {
+        match s {
+            "character" => Some(ProfileKind::Character),
+            "place" => Some(ProfileKind::Place),
+            "item" => Some(ProfileKind::Item),
+            _ => None,
+        }
+    }
+
+    pub fn default_sections(&self) -> &'static [&'static str] {
+        match self {
+            ProfileKind::Character => &[
+                "About",
+                "Backstory",
+                "Relevance",
+                "Themes",
+                "Subtext",
+                "Narrative arc",
+                "Inspirations",
+                "Remarks",
+            ],
+            ProfileKind::Place => &["About", "Description", "History", "Remarks"],
+            ProfileKind::Item => &["About", "Description", "Remarks"],
+        }
+    }
+
+    pub fn default_fields(&self) -> &'static [&'static str] {
+        match self {
+            ProfileKind::Character => &["Age", "Occupation"],
+            ProfileKind::Place => &["Location"],
+            ProfileKind::Item => &[],
+        }
+    }
+}
+
+/// The body of a new profile: one empty level-2 section per default.
+pub fn profile_body(kind: ProfileKind) -> String {
+    let headings: Vec<String> = kind
+        .default_sections()
+        .iter()
+        .map(|s| format!("## {s}"))
+        .collect();
+    headings.join("\n\n") + "\n"
+}
+
 /// The YAML header of a Markdown item. Field order is the key order on disk;
 /// keys Pulp does not know are kept in `extra`, in their original order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -69,6 +130,39 @@ impl ItemHeader {
             created: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
             extra: IndexMap::new(),
         }
+    }
+
+    pub fn new_note(title: &str) -> ItemHeader {
+        ItemHeader {
+            item_type: ItemType::Note,
+            kind: None,
+            ..ItemHeader::new_document(title, DocKind::Prose)
+        }
+    }
+
+    /// The profile's kind goes under `profileKind`, never `kind`.
+    pub fn new_profile(title: &str, kind: ProfileKind) -> ItemHeader {
+        let fields = kind
+            .default_fields()
+            .iter()
+            .map(|label| {
+                let mut field = serde_norway::Mapping::new();
+                field.insert("label".into(), (*label).into());
+                field.insert("value".into(), "".into());
+                serde_norway::Value::Mapping(field)
+            })
+            .collect();
+        let mut header = ItemHeader {
+            item_type: ItemType::Profile,
+            ..ItemHeader::new_note(title)
+        };
+        header
+            .extra
+            .insert("profileKind".to_string(), kind.as_str().into());
+        header
+            .extra
+            .insert("fields".to_string(), serde_norway::Value::Sequence(fields));
+        header
     }
 }
 
