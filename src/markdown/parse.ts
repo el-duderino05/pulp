@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import MarkdownIt, { type Token } from 'markdown-it';
+import MarkdownIt, { type MarkdownIt as Parser, type Token } from 'markdown-it';
 import sub from 'markdown-it-sub';
 import sup from 'markdown-it-sup';
 import { pulpSpans } from './spans';
@@ -8,10 +8,38 @@ import { normalizeDoc } from './normalize';
 import { nextRun, writeBlock } from './serialize';
 import type { PulpDoc, PulpMarkName, PulpNode } from './model';
 
+const TASK_MARKER = /^\[([ x])\] (?=.)/;
+
+/**
+ * Marks the items of a bullet list as task items (`meta.checked`) when every one of them starts
+ * with `[ ] ` or `[x] `, and takes the marker off their text. It runs before inline parsing, so
+ * a link reference named `x` in the same file cannot turn `[x]` into a link.
+ */
+const taskLists = (parser: Parser): void => {
+  parser.core.ruler.before('inline', 'pulp_task_lists', ({ tokens }) => {
+    const lists: { item: Token; first?: Token }[][] = [];
+    tokens.forEach((tok, i) => {
+      if (tok.type === 'bullet_list_open' || tok.type === 'ordered_list_open') {
+        lists.push([]);
+      } else if (tok.type === 'list_item_open') {
+        lists[lists.length - 1].push({ item: tok, first: tokens[i + 1].type === 'paragraph_open' ? tokens[i + 2] : undefined });
+      } else if (tok.type === 'bullet_list_close' || tok.type === 'ordered_list_close') {
+        const items = lists.pop()!;
+        if (tok.type === 'ordered_list_close' || !items.every(({ first }) => first && TASK_MARKER.test(first.content))) return;
+        for (const { item, first } of items) {
+          item.meta = { checked: first!.content[1] === 'x' };
+          first!.content = first!.content.replace(TASK_MARKER, '');
+        }
+      }
+    });
+  });
+};
+
 const md = new MarkdownIt({ html: true, linkify: false, typographer: false })
   .use(sub)
   .use(sup)
-  .use(pulpSpans);
+  .use(pulpSpans)
+  .use(taskLists);
 
 /** Thrown while converting a block that holds something Pulp cannot edit. */
 class Unsupported extends Error {}
@@ -186,14 +214,18 @@ function convertBlock(cur: Cursor): PulpNode {
     }
     case 'blockquote_open':
       return withContent({ type: 'blockquote' }, convertBlocksUntil(cur, 'blockquote_close'));
-    case 'bullet_list_open':
-      return withContent({ type: 'bulletList' }, convertBlocksUntil(cur, 'bullet_list_close'));
+    case 'bullet_list_open': {
+      const items = convertBlocksUntil(cur, 'bullet_list_close');
+      return withContent({ type: items[0]?.type === 'taskItem' ? 'taskList' : 'bulletList' }, items);
+    }
     case 'ordered_list_open': {
       const start = Number(tok.attrGet('start') ?? 1);
       return withContent({ type: 'orderedList', attrs: { start } }, convertBlocksUntil(cur, 'ordered_list_close'));
     }
-    case 'list_item_open':
-      return withContent({ type: 'listItem' }, convertBlocksUntil(cur, 'list_item_close'));
+    case 'list_item_open': {
+      const item: PulpNode = tok.meta ? { type: 'taskItem', attrs: { checked: tok.meta.checked } } : { type: 'listItem' };
+      return withContent(item, convertBlocksUntil(cur, 'list_item_close'));
+    }
     default:
       throw new Unsupported(tok.type);
   }

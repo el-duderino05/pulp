@@ -17,6 +17,8 @@ export const quote = (...paragraphs: PulpNode[]): PulpNode => node('blockquote',
 export const ul = (...items: PulpNode[]): PulpNode => node('bulletList', undefined, items);
 export const ol = (start: number, ...items: PulpNode[]): PulpNode => node('orderedList', { start }, items);
 export const li = (...blocks: PulpNode[]): PulpNode => node('listItem', undefined, blocks);
+export const tasks = (...items: PulpNode[]): PulpNode => node('taskList', undefined, items);
+export const task = (checked: boolean, ...blocks: PulpNode[]): PulpNode => node('taskItem', { checked }, blocks);
 export const br = (): PulpNode => ({ type: 'hardBreak' });
 export const raw = (markdown: string): PulpNode => ({ type: 'rawBlock', attrs: { markdown } });
 

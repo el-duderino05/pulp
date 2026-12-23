@@ -92,6 +92,8 @@ export const en = {
   'editor.write': 'Write',
   'editor.revise': 'Revise',
   'editor.saveFailed': "Pulp couldn't save your latest changes. {reason} Your text is safe in Pulp while it stays open, and Pulp will keep trying.",
+  'checklist.done': 'Done',
+  'checklist.notDone': 'Not done',
   'editor.raw': "Pulp can't edit this part yet. It is kept exactly as it is, and you can edit it in another app.",
   'snapshot.save': 'Save a snapshot…',
   'snapshot.list': 'Snapshots',

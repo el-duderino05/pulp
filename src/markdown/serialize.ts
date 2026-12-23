@@ -298,8 +298,9 @@ function listLines(list: PulpNode, alternate: boolean): string[] {
     if (idx > 0 && loose) out.push('');
     const marker = ordered ? `${start + idx}${alternate ? ')' : '.'} ` : alternate ? '* ' : '- ';
     const indent = ' '.repeat(marker.length);
+    const box = item.type === 'taskItem' ? (item.attrs?.checked ? '[x] ' : '[ ] ') : '';
     blockSequenceLines(item.content ?? [], loose ? '\n\n' : '\n').forEach((line, j) => {
-      out.push(j === 0 ? marker + line : line === '' ? '' : indent + line);
+      out.push(j === 0 ? marker + box + line : line === '' ? '' : indent + line);
     });
   });
   return out;
@@ -324,6 +325,7 @@ function blockLines(node: PulpNode, alternate: boolean): string[] {
     }
     case 'bulletList':
     case 'orderedList':
+    case 'taskList':
       return listLines(node, alternate);
     case 'rawBlock':
       return [String(node.attrs?.markdown ?? '')];
@@ -332,12 +334,15 @@ function blockLines(node: PulpNode, alternate: boolean): string[] {
   }
 }
 
+/** A checklist uses the same markers as a bullet list, so the two alternate as one kind. */
+const listKind = (n: PulpNode): string => (n.type === 'taskList' ? 'bulletList' : n.type);
+
 /**
- * The list-alternation counter: `run` for the block before `b`, plus one if `b` has the same
- * type, otherwise 0. A block's canonical text depends only on the blocks before it.
+ * The list-alternation counter: `run` for the block before `b`, plus one if `b` is of the same
+ * kind, otherwise 0. A block's canonical text depends only on the blocks before it.
  */
 export function nextRun(prev: PulpNode | undefined, run: number, b: PulpNode): number {
-  return prev !== undefined && prev.type === b.type ? run + 1 : 0;
+  return prev !== undefined && listKind(prev) === listKind(b) ? run + 1 : 0;
 }
 
 /**

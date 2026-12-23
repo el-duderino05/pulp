@@ -132,6 +132,94 @@ describe('keyboard', () => {
   });
 });
 
+describe('checklists', () => {
+  let editor: Editor | undefined;
+  afterEach(() => editor?.destroy());
+
+  /** An editor on `md` with the cursor just before `text`. */
+  const mount = (md: string, text: string) => {
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: pulpExtensions(),
+      content: parseBody(md),
+      enableInputRules: false,
+      enablePasteRules: false,
+    });
+    let at = 0;
+    editor.state.doc.descendants((n, pos) => { if (n.isText && n.text === text) at = pos; });
+    expect(at).toBeGreaterThan(0);
+    editor.commands.setTextSelection(at);
+    return editor;
+  };
+  const press = (e: Editor, key: string, init: KeyboardEventInit = {}) => {
+    const ev = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    e.view.dom.dispatchEvent(ev);
+    return ev;
+  };
+  const written = (e: Editor) => serializeBody(normalizeDoc(e.getJSON() as never));
+  const boxes = (e: Editor) => [...e.view.dom.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+
+  it('Ctrl+Enter ticks and unticks the task item holding the cursor', () => {
+    const e = mount('- [ ] Buy rope\n- [ ] Tickets\n', 'Buy rope');
+    press(e, 'Enter', { ctrlKey: true });
+    expect(e.getJSON().content?.[0]?.content?.[0]).toMatchObject({ type: 'taskItem', attrs: { checked: true } });
+    expect(written(e)).toBe('- [x] Buy rope\n- [ ] Tickets\n');
+    press(e, 'Enter', { ctrlKey: true });
+    expect(written(e)).toBe('- [ ] Buy rope\n- [ ] Tickets\n');
+  });
+
+  it('Ctrl+Enter ticks the innermost task item', () => {
+    const e = mount('- [ ] Trip\n  - [ ] Tickets\n', 'Tickets');
+    press(e, 'Enter', { ctrlKey: true });
+    expect(written(e)).toBe('- [ ] Trip\n  - [x] Tickets\n');
+  });
+
+  it.each(['hello\n', '- hello\n'])('Ctrl+Enter outside a checklist still breaks the line: %j', (md) => {
+    const e = mount(md, 'hello');
+    press(e, 'Enter', { ctrlKey: true });
+    expect(JSON.stringify(e.getJSON())).toContain('"hardBreak"');
+  });
+
+  it('Enter starts a new, unticked item', () => {
+    const e = mount('- [x] Buy rope\n', 'Buy rope');
+    e.commands.setTextSelection(e.state.selection.from + 'Buy rope'.length);
+    press(e, 'Enter');
+    expect(written(e)).toBe('- [x] Buy rope\n- [ ] &nbsp;\n');
+  });
+
+  it.each([
+    ['a checklist in a bullet list', '- a\n- b\n  - [ ] c\n', '- a\n- b\n\n  c\n'],
+    ['a bullet list in a checklist', '- [ ] a\n- [ ] b\n  - c\n', '- [ ] a\n- [ ] b\n\n  c\n'],
+  ])('Tab and Shift+Tab act on the innermost item only: %s', (_name, md, lifted) => {
+    const e = mount(md, 'c');
+    press(e, 'Tab');
+    expect(written(e)).toBe(md);
+    press(e, 'Tab', { shiftKey: true });
+    // Two paragraphs make the list loose.
+    expect(written(e)).toBe(lifted.replace(/^(- (\[ \] )?a)\n/, '$1\n\n'));
+  });
+
+  it('each box is named by its state and its own text', () => {
+    const e = mount('- [ ] Trip\n  - [x] Tickets\n- [ ] &nbsp;\n', 'Trip');
+    expect(boxes(e).map((b) => b.getAttribute('aria-label'))).toEqual(['Not done: Trip', 'Done: Tickets', 'Not done']);
+    press(e, 'Enter', { ctrlKey: true });
+    expect(boxes(e)[0].getAttribute('aria-label')).toBe('Done: Trip');
+  });
+
+  it('clicking a box ticks its item', () => {
+    const e = mount('- [ ] Buy rope\n', 'Buy rope');
+    boxes(e)[0].click();
+    expect(written(e)).toBe('- [x] Buy rope\n');
+  });
+
+  it('a checklist survives copy and paste as HTML', () => {
+    const e = mount('- [ ] Trip\n  - [x] Tickets\n', 'Trip');
+    const json = e.getJSON();
+    e.commands.setContent(e.getHTML());
+    expect(e.getJSON()).toEqual(json);
+  });
+});
+
 describe('protected blocks', () => {
   let editor: Editor | undefined;
   afterEach(() => {

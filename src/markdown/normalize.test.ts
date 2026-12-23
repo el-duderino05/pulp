@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, test } from 'vitest';
 import { normalizeDoc, UnsupportedContentError } from './normalize';
-import { doc, p, h, ul, ol, li, t, br, raw } from './test-builders';
+import { doc, p, h, ul, ol, li, tasks, task, t, br, raw } from './test-builders';
 
 const n = normalizeDoc;
 
 describe('normalizeDoc', () => {
   test('NFC and NUL', () => {
     expect(n(doc(p(t('Café \u0000'))))).toEqual(doc(p(t('Café �'))));
+  });
+  test('a task item is ticked only by `true`, and is never without a paragraph', () => {
+    const item = (attrs?: Record<string, unknown>) => ({ type: 'taskItem', attrs });
+    expect(n(doc(tasks(item(), item({ checked: null }), item({ checked: 'false' }), item({ checked: true }))))).toEqual(
+      doc(tasks(task(false, p()), task(false, p()), task(false, p()), task(true, p()))),
+    );
   });
   test('new lines become line breaks in paragraphs and spaces in headings', () => {
     expect(n(doc(p(t('a\r\nb\rc\nd'))))).toEqual(doc(p(t('a'), br(), t('b'), br(), t('c'), br(), t('d'))));

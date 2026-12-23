@@ -78,3 +78,17 @@ Item text that needs escapes:
 - 3\. three
 - &#32;space
 - &nbsp;
+
+A checklist, with other lists around and inside it:
+
+- [ ] Buy rope
+- [x] Ask Dona Rosa
+  - [ ] about the ferry
+  - [x] about the *night* the lights failed
+    1. first
+    2. second
+- [ ] &nbsp;
+
+* a bullet
+
+- [ ] \[x\] is text here

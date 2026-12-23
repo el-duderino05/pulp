@@ -7,7 +7,7 @@ How Pulp writes the text of a document into a Markdown file, and how it reads it
 This defines the prose subset for Milestone 1a. Later milestones add the rest of the master design (§4.3):
 
 - links, flags, footnotes, citations, maths, tables, images
-- poetry line blocks, checklists, profile fields
+- poetry line blocks, profile fields
 
 Until then, those appear in files only as protected blocks (§8).
 
@@ -40,6 +40,7 @@ One example of each extension:
 | Quote | `blockquote` (paragraphs only) | `> x`, and `>` alone between paragraphs |
 | Bulleted list | `bulletList` | `- x` |
 | Numbered list | `orderedList` | `1. x` |
+| Checklist | `taskList` of `taskItem`s | `- [ ] x`, or `- [x] x` when done |
 | Bold | `bold` | `**x**` |
 | Italic | `italic` | `*x*` |
 | Strikethrough | `strike` | `~~x~~` |
@@ -152,6 +153,21 @@ A paragraph after an empty one.
 - **Indentation:** an item's continuation lines and nested blocks are indented by the width of its own marker (`- ` = 2, `10. ` = 4).
 - **Loose lists:** a list is loose (blank lines between items and between an item's blocks) if any item has two or more paragraphs, or a nested numbered list that doesn't start at 1. Otherwise it is tight.
 - **Item content:** an item starts with a paragraph, followed by paragraphs or lists.
+- **Checklists:** a checklist is a bullet list whose items start with a box.
+  - **Reading:** a bullet list is a checklist only when the text of every item starts with `[ ] ` (not done) or `[x] ` (done): a lowercase `x`, one space, then at least one character. The box is not part of the item's text. The box is read before links, so a link reference named `x` elsewhere in the file doesn't change it.
+  - **Not a checklist:** a list that mixes items with and without a box, `[X]`, and `- [ ]` with nothing after it are kept as written (§8). An item whose text really starts with `[ ]` is written `- \[ \]`, so it stays text.
+  - **Writing:** items are written `- [ ] ` and `- [x] `. Continuation lines and nested blocks are indented 2, as in a bullet list, and the loose rule is the same. An empty item is written `- [ ] &nbsp;`.
+  - **Next to bullet lists:** checklists and bullet lists count as the same kind in a run of adjacent lists, so a checklist right after a bullet list uses `*`, and the other way round.
+
+A checklist with a nested checklist, then a bullet list:
+
+```markdown
+- [ ] Pack for the trip
+  - [x] Tickets
+- [x] Ask Dona Rosa
+
+* a bullet
+```
 
 A list that starts at 3 (numbering counts up from there):
 

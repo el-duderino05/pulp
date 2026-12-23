@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-import { Mark, Node, type Editor, type Extensions } from '@tiptap/core';
+import { Extension, findParentNode, Mark, Node, type Editor, type Extensions, type KeyboardShortcutCommand } from '@tiptap/core';
 import { Blockquote } from '@tiptap/extension-blockquote';
 import { Bold } from '@tiptap/extension-bold';
 import { Document } from '@tiptap/extension-document';
 import { HardBreak } from '@tiptap/extension-hard-break';
 import { Heading } from '@tiptap/extension-heading';
 import { Italic } from '@tiptap/extension-italic';
-import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
+import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Strike } from '@tiptap/extension-strike';
 import { Subscript } from '@tiptap/extension-subscript';
@@ -17,6 +17,7 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state';
 import { Gapcursor, UndoRedo } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import { t } from '../i18n/en';
 import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
@@ -67,6 +68,57 @@ const PulpParagraph = Paragraph.extend({
   },
 });
 
+const itemContent = 'paragraph (paragraph | bulletList | orderedList | taskList)*';
+const itemAtCursor = findParentNode((n) => n.type.name === 'listItem' || n.type.name === 'taskItem');
+const taskAtCursor = findParentNode((n) => n.type.name === 'taskItem');
+
+/**
+ * An item's own Enter / Tab / Shift-Tab, only when the innermost item at the cursor is of its kind.
+ * Otherwise Shift-Tab in a checklist inside a bullet would move the bullet, not the task.
+ */
+function innermostOnly(editor: Editor, name: string, keys: Record<string, KeyboardShortcutCommand> = {}): Record<string, KeyboardShortcutCommand> {
+  return Object.fromEntries(
+    Object.entries(keys).map(([key, run]) => [
+      key,
+      (props: Parameters<KeyboardShortcutCommand>[0]) => itemAtCursor(editor.state.selection)?.node.type.name === name && run(props),
+    ]),
+  );
+}
+
+const PulpTaskItem = TaskItem.extend({
+  content: itemContent,
+  ...noRules,
+  addKeyboardShortcuts() {
+    return innermostOnly(this.editor, this.name, this.parent?.());
+  },
+}).configure({
+  nested: true,
+  a11y: {
+    checkboxLabel: (node, checked) => {
+      const state = t(checked ? 'checklist.done' : 'checklist.notDone');
+      const text = node.firstChild?.textContent;
+      return text ? `${state}: ${text}` : state;
+    },
+  },
+});
+
+/** Mod-Enter ticks the task item at the cursor. Its priority puts it before HardBreak's Mod-Enter. */
+const ChecklistKeys = Extension.create({
+  name: 'checklistKeys',
+  priority: 101,
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () =>
+        this.editor.commands.command(({ tr }) => {
+          const task = taskAtCursor(tr.selection);
+          if (!task) return false;
+          tr.setNodeAttribute(task.pos, 'checked', !task.node.attrs.checked);
+          return true;
+        }),
+    };
+  },
+});
+
 /** Puts the cursor at the end of the document, after a final protected block if there is one. */
 export function cursorAtEnd(ed: Editor): void {
   const { doc } = ed.state;
@@ -89,8 +141,17 @@ export function pulpExtensions(): Extensions {
       addProseMirrorPlugins: () => [],
       addAttributes: () => ({ start: { default: 1 } }),
     }),
-    // ListItem keeps its Enter / Tab / Shift-Tab handling.
-    ListItem.extend({ content: 'paragraph (paragraph | bulletList | orderedList)*', ...noRules }),
+    TaskList.extend({ group: 'block', ...noShortcuts }),
+    // List items keep their Enter / Tab / Shift-Tab handling.
+    ListItem.extend({
+      content: itemContent,
+      ...noRules,
+      addKeyboardShortcuts() {
+        return innermostOnly(this.editor, this.name, this.parent?.());
+      },
+    }),
+    PulpTaskItem,
+    ChecklistKeys,
     HardBreak.extend(noRules),
     RawBlock,
     Bold.extend(noRules),

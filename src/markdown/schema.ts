@@ -18,7 +18,12 @@ const nodes: Record<string, NodeSpec> = {
     content: 'listItem+',
     attrs: { start: { default: 1, validate: 'number' } },
   },
-  listItem: { content: 'paragraph (paragraph | bulletList | orderedList)*' },
+  taskList: { group: 'block', content: 'taskItem+' },
+  listItem: { content: 'paragraph (paragraph | bulletList | orderedList | taskList)*' },
+  taskItem: {
+    content: 'paragraph (paragraph | bulletList | orderedList | taskList)*',
+    attrs: { checked: { default: false, validate: 'boolean' } },
+  },
   rawBlock: {
     group: 'block',
     atom: true,
