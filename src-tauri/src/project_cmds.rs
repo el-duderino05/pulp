@@ -2,10 +2,11 @@
 use crate::error::{AppError, ErrorCode};
 use crate::state::{AppState, run, update_device, with_project};
 use crate::sync::sync_service;
-use pulp_core::header::{DocKind, parse_markdown_item};
+use pulp_core::header::{DocKind, ItemType, ProfileKind, parse_markdown_item};
 use pulp_core::history::{HistoryTarget, SnapshotReason};
 use pulp_core::id::Id;
 use pulp_core::manifest::Node;
+use pulp_core::profile::{ProfileFacts, ProfileField, ProfileNames, profile_facts};
 use pulp_core::project::{MANIFEST_FILE, Project, ReconcileReport};
 use pulp_core::storage::{FsStorage, RelPath, Storage};
 use pulp_core::tree::{NodeKind, TreeNode};
@@ -49,9 +50,17 @@ pub struct TrashRow {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocumentView {
     pub title: String,
     pub body: String,
+    pub item_type: ItemType,
+    /// A profile's `profileKind` as written, including kinds Pulp does not know.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_kind: Option<String>,
+    /// Set for profiles only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub facts: Option<ProfileFacts>,
 }
 
 fn title_of<S: Storage>(p: &Project<S>, id: &Id) -> String {
@@ -176,6 +185,29 @@ pub fn create_document_with(
     with_project(state, project, |p| {
         p.create_document(folder, title, DocKind::Prose)
     })
+}
+
+pub fn create_note_with(
+    state: &AppState,
+    project: &str,
+    folder: &Id,
+    title: &str,
+) -> Result<Id, AppError> {
+    with_project(state, project, |p| p.create_note(folder, title))
+}
+
+pub fn create_profile_with(
+    state: &AppState,
+    project: &str,
+    folder: &Id,
+    title: &str,
+    profile_kind: &str,
+) -> Result<Id, AppError> {
+    let kind = ProfileKind::parse(profile_kind).ok_or_else(|| AppError {
+        code: ErrorCode::Invalid,
+        detail: format!("unknown profile kind: {profile_kind}"),
+    })?;
+    with_project(state, project, |p| p.create_profile(folder, title, kind))
 }
 
 pub fn create_folder_with(
@@ -304,6 +336,39 @@ pub fn save_document_with(
     body: &str,
 ) -> Result<(), AppError> {
     with_project(state, project, |p| p.save_body(id, body))
+}
+
+pub fn save_profile_facts_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+    names: Option<&ProfileNames>,
+    fields: &[ProfileField],
+) -> Result<(), AppError> {
+    with_project(state, project, |p| p.save_profile_facts(id, names, fields))
+}
+
+pub fn read_document_with(
+    state: &AppState,
+    project: &str,
+    id: &Id,
+) -> Result<DocumentView, AppError> {
+    with_project(state, project, |p| {
+        let i = p.read_item(id)?;
+        let is_profile = i.header.item_type == ItemType::Profile;
+        let facts = is_profile.then(|| profile_facts(&i.header));
+        let profile_kind = is_profile
+            .then(|| i.header.extra.get("profileKind")?.as_str())
+            .flatten()
+            .map(str::to_string);
+        Ok(DocumentView {
+            title: i.header.title,
+            body: i.body,
+            item_type: i.header.item_type,
+            profile_kind,
+            facts,
+        })
+    })
 }
 
 pub fn take_snapshot_with(
@@ -439,6 +504,44 @@ pub async fn create_document(
 }
 
 #[tauri::command]
+pub async fn create_note(
+    app: AppHandle,
+    project: String,
+    folder: Id,
+    title: String,
+) -> Result<Id, AppError> {
+    run(app, move |s| create_note_with(s, &project, &folder, &title)).await
+}
+
+#[tauri::command]
+pub async fn create_profile(
+    app: AppHandle,
+    project: String,
+    folder: Id,
+    title: String,
+    profile_kind: String,
+) -> Result<Id, AppError> {
+    run(app, move |s| {
+        create_profile_with(s, &project, &folder, &title, &profile_kind)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn save_profile_facts(
+    app: AppHandle,
+    project: String,
+    id: Id,
+    names: Option<ProfileNames>,
+    fields: Vec<ProfileField>,
+) -> Result<(), AppError> {
+    run(app, move |s| {
+        save_profile_facts_with(s, &project, &id, names.as_ref(), &fields)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn create_folder(
     app: AppHandle,
     project: String,
@@ -537,16 +640,7 @@ pub async fn read_document(
     project: String,
     id: Id,
 ) -> Result<DocumentView, AppError> {
-    run(app, move |s| {
-        with_project(s, &project, |p| {
-            let i = p.read_item(&id)?;
-            Ok(DocumentView {
-                title: i.header.title,
-                body: i.body,
-            })
-        })
-    })
-    .await
+    run(app, move |s| read_document_with(s, &project, &id)).await
 }
 
 #[cfg(test)]
@@ -555,7 +649,7 @@ mod tests {
     use crate::error::ErrorCode;
     use crate::library_cmds::create_project_with;
     use crate::state::test_state;
-    use pulp_core::tree::NodeKind;
+    use pulp_core::tree::{FolderRole, NodeKind};
 
     fn titles(nodes: &[TreeNode]) -> Vec<&str> {
         nodes.iter().map(|n| n.title.as_str()).collect()
@@ -566,11 +660,102 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = test_state(dir.path());
         let o = create_project_with(&state, "Novel").unwrap();
-        assert_eq!(o.tree.len(), 1);
+        assert_eq!(o.tree.len(), 4);
         assert_eq!(o.tree[0].title, "Manuscript");
         assert_eq!(o.tree[0].children.len(), 1);
         assert_eq!(o.tree[0].children[0].title, "Chapter 1");
         assert_eq!(o.first_document, Some(o.tree[0].children[0].id.clone()));
+    }
+
+    #[test]
+    fn create_project_has_four_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        assert_eq!(
+            titles(&o.tree),
+            ["Manuscript", "Characters", "Places", "Notes"]
+        );
+        let first = o.first_document.unwrap();
+        assert_eq!(
+            read_document_with(&state, &o.id, &first).unwrap().title,
+            "Chapter 1"
+        );
+    }
+
+    #[test]
+    fn profile_round_trip_through_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = create_profile_with(
+            &state,
+            &o.id,
+            &o.tree[1].id,
+            "Untitled character",
+            "character",
+        )
+        .unwrap();
+        let read =
+            || serde_json::to_value(read_document_with(&state, &o.id, &id).unwrap()).unwrap();
+        let view = read();
+        assert_eq!(view["itemType"], "profile");
+        assert_eq!(view["profileKind"], "character");
+        assert_eq!(view["facts"]["fields"][0]["label"], "Age");
+        assert_eq!(view["facts"]["fields"][1]["label"], "Occupation");
+        assert_eq!(view["facts"]["editable"], true);
+
+        let names = ProfileNames {
+            first: Some("Ana".into()),
+            ..ProfileNames::default()
+        };
+        let fields = read_document_with(&state, &o.id, &id)
+            .unwrap()
+            .facts
+            .unwrap()
+            .fields;
+        save_profile_facts_with(&state, &o.id, &id, Some(&names), &fields).unwrap();
+        assert_eq!(read()["facts"]["names"]["first"], "Ana");
+
+        // `None` leaves the names as they are.
+        save_profile_facts_with(&state, &o.id, &id, None, &fields).unwrap();
+        assert_eq!(read()["facts"]["names"]["first"], "Ana");
+    }
+
+    #[test]
+    fn create_note_makes_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let id = create_note_with(&state, &o.id, &o.tree[3].id, "Idea").unwrap();
+        let view = serde_json::to_value(read_document_with(&state, &o.id, &id).unwrap()).unwrap();
+        assert_eq!(
+            view,
+            serde_json::json!({"title": "Idea", "body": "", "itemType": "note"})
+        );
+    }
+
+    #[test]
+    fn unknown_kind_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let err = create_profile_with(&state, &o.id, &o.tree[1].id, "x", "dragon").unwrap_err();
+        assert_eq!(err.code, ErrorCode::Invalid);
+        let characters = Path::new(&o.path).join("characters");
+        assert_eq!(std::fs::read_dir(characters).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn document_view_json_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_state(dir.path());
+        let o = create_project_with(&state, "Novel").unwrap();
+        let view = read_document_with(&state, &o.id, &o.first_document.unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(view).unwrap(),
+            serde_json::json!({"title": "Chapter 1", "body": "", "itemType": "document"})
+        );
     }
 
     #[test]
@@ -719,13 +904,13 @@ mod tests {
             kind: NodeKind::Folder,
             item_type: None,
             profile_kind: None,
-            role: None,
+            role: Some(FolderRole::Manuscript),
             children: vec![
                 TreeNode {
                     id: did.clone(),
                     title: "Chapter 1".into(),
                     kind: NodeKind::Document,
-                    item_type: None,
+                    item_type: Some(ItemType::Document),
                     profile_kind: None,
                     role: None,
                     children: Vec::new(),
@@ -754,8 +939,8 @@ mod tests {
             v(opened),
             serde_json::json!({
                 "id": "i", "name": "n", "path": "p", "sync": null,
-                "tree": [{"id": fid.as_str(), "title": "Manuscript", "kind": "folder", "children": [
-                    {"id": did.as_str(), "title": "Chapter 1", "kind": "document", "children": []},
+                "tree": [{"id": fid.as_str(), "title": "Manuscript", "kind": "folder", "role": "manuscript", "children": [
+                    {"id": did.as_str(), "title": "Chapter 1", "kind": "document", "itemType": "document", "children": []},
                     {"id": mid.as_str(), "title": "", "kind": "missing", "children": []}
                 ]}],
                 "report": v(ReportView::default()),
@@ -779,9 +964,12 @@ mod tests {
         assert_eq!(
             v(DocumentView {
                 title: "t".into(),
-                body: "b".into()
+                body: "b".into(),
+                item_type: ItemType::Document,
+                profile_kind: None,
+                facts: None,
             }),
-            serde_json::json!({"title": "t", "body": "b"})
+            serde_json::json!({"title": "t", "body": "b", "itemType": "document"})
         );
         let info = crate::library_cmds::LibraryInfo {
             root: "/r".into(),

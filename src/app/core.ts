@@ -9,7 +9,17 @@ export type TreeNode = {
   title: string;
   kind: 'folder' | 'document' | 'missing';
   children: TreeNode[];
+  itemType?: ItemType;
+  profileKind?: string;
+  role?: FolderRole;
 };
+
+export type ItemType = 'document' | 'note' | 'profile';
+export type ProfileKind = 'character' | 'place' | 'item';
+export type FolderRole = 'manuscript' | 'characters' | 'places' | 'notes';
+export type ProfileNames = { first?: string | null; surname?: string | null; full?: string | null; other: string[] };
+export type ProfileField = { label: string; value: string };
+export type ProfileFacts = { names: ProfileNames | null; fields: ProfileField[]; editable: boolean };
 
 export type ReportView = {
   found: string[];
@@ -54,7 +64,13 @@ export type LibraryTrashEntry = { entryId: string; projectId: string; name: stri
 
 export type LibraryInfo = { root: string; author: string; sync: string | null; recreated: string[] };
 
-export type DocumentView = { title: string; body: string };
+export type DocumentView = {
+  title: string;
+  body: string;
+  itemType?: ItemType; // absent means 'document'
+  profileKind?: string;
+  facts?: ProfileFacts;
+};
 
 export type Startup =
   | { state: 'firstLaunch'; defaultPath: string }
@@ -82,6 +98,12 @@ export const closeProject = (project: string) => invoke<void>('close_project', {
 export const projectTree = (project: string) => invoke<TreeNode[]>('project_tree', { project });
 export const createDocument = (project: string, folder: string, title: string) =>
   invoke<string>('create_document', { project, folder, title });
+export const createNote = (project: string, folder: string, title: string) =>
+  invoke<string>('create_note', { project, folder, title });
+export const createProfile = (project: string, folder: string, title: string, profileKind: ProfileKind) =>
+  invoke<string>('create_profile', { project, folder, title, profileKind });
+export const saveProfileFacts = (project: string, id: string, names: ProfileNames | null, fields: ProfileField[]) =>
+  invoke<void>('save_profile_facts', { project, id, names, fields });
 export const createFolder = (project: string, parent: string | null, title: string) =>
   invoke<string>('create_folder', { project, parent, title });
 export const renameNode = (project: string, id: string, title: string) =>

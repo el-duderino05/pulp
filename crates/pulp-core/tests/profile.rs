@@ -285,3 +285,36 @@ fn tree_carries_types_and_roles() {
     assert_eq!(by(&nested).role, None);
     assert_eq!(by(&nested).item_type, None);
 }
+
+#[test]
+fn saved_names_are_read_back_from_the_file() {
+    let (d, mut p) = setup();
+    let characters = folder(&p, "characters");
+    let id = p
+        .create_profile(&characters, "Ana", ProfileKind::Character)
+        .unwrap();
+    let names = ProfileNames {
+        first: Some("Ana".into()),
+        surname: Some("Reis".into()),
+        full: None,
+        other: vec!["Aninhas".into()],
+    };
+    p.save_profile_facts(&id, Some(&names), &[field("Age", "34")])
+        .unwrap();
+    let text = std::fs::read_to_string(d.path().join("characters/ana.md")).unwrap();
+    let item = parse_markdown_item(&text).unwrap();
+    assert_eq!(profile_facts(&item.header).names, Some(names));
+}
+
+#[test]
+fn a_body_save_keeps_read_only_facts() {
+    let (_d, mut p, id, _) =
+        hand_edited("names: Ana Reis\nfields: [Age, {label: Eyes, value: green, note: x}]");
+    let before = p.read_item(&id).unwrap().header;
+    assert!(!profile_facts(&before).editable);
+    p.save_body(&id, "## About\n\nText.\n").unwrap();
+    let item = p.read_item(&id).unwrap();
+    assert_eq!(item.header.extra["names"], before.extra["names"]);
+    assert_eq!(item.header.extra["fields"], before.extra["fields"]);
+    assert_eq!(item.body, "## About\n\nText.\n");
+}
