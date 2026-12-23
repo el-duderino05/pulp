@@ -206,6 +206,22 @@ describe('checklists', () => {
     expect(boxes(e)[0].getAttribute('aria-label')).toBe('Done: Trip');
   });
 
+  it('every checklist style in theme.css matches the mounted editor, before and after a tick', () => {
+    const css = readFileSync('src/theme.css', 'utf8');
+    const selectors = [...css.matchAll(/\.editor-body [^{},]*data-type="task[^{},]*(?= \{)/g)].map((m) => m[0]);
+    const itemSelectors = selectors.filter((s) => !s.endsWith('ul[data-type="taskList"]'));
+    // The item, its text, its click area (twice: once for touch) and its box.
+    expect(itemSelectors).toHaveLength(5);
+    const e = mount('- [ ] Trip\n  - [x] Tickets\n- [ ] Rope\n', 'Trip');
+    e.view.dom.parentElement!.className = 'editor-body';
+    const matched = () => itemSelectors.map((s) => [s, document.querySelectorAll(s).length]);
+    const everyItem = itemSelectors.map((s) => [s, 3]);
+    expect(matched()).toEqual(everyItem);
+    press(e, 'Enter', { ctrlKey: true });
+    expect(boxes(e)[0].checked).toBe(true);
+    expect(matched()).toEqual(everyItem);
+  });
+
   it('clicking a box ticks its item', () => {
     const e = mount('- [ ] Buy rope\n', 'Buy rope');
     boxes(e)[0].click();
