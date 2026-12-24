@@ -6,7 +6,8 @@ export type TitleHandle = {
   commit(): void;
   rename(title: string): void; // from the tree
   /** A title of the app's choosing, given what the item is called or is about to be. Never over unsent typing. */
-  follow(pick: (current: string) => string | null): void;
+  // Resolves false when it could not be set: unsent typing, or a failed rename.
+  follow(pick: (current: string) => string | null): Promise<boolean>;
 };
 
 type Props = {
@@ -44,32 +45,33 @@ const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const commit = () => {
+  const commit = async () => { // false when the rename fails
     const next = typed.current;
     const before = sent.current;
-    if (next === before) return;
-    if (!next.trim()) { show(before); return; }
+    if (next === before) return true;
+    if (!next.trim()) { show(before); return true; }
     sent.current = next;
     const mine = ++latest.current;
     pending.current++;
-    onCommit(next).then(
-      () => { pending.current--; },
+    return onCommit(next).then(
+      () => { pending.current--; return true; },
       () => { // the caller shows the error
         pending.current--;
-        if (mine !== latest.current) return; // a newer commit is on its way
+        if (mine !== latest.current) return false; // a newer commit is on its way
         sent.current = real.current;
         if (typed.current === next) show(real.current); // never over newer typing
+        return false;
       },
     );
   };
-  const rename = (next: string) => { show(next); commit(); };
+  const rename = (next: string) => { show(next); return commit(); };
   useImperativeHandle(ref, () => ({
     commit,
     rename,
     follow: (pick) => {
-      if (typed.current !== sent.current) return;
+      if (typed.current !== sent.current) return Promise.resolve(false);
       const next = pick(sent.current);
-      if (next !== null) rename(next);
+      return next === null ? Promise.resolve(true) : rename(next);
     },
   }));
 

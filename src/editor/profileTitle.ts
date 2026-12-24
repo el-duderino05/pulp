@@ -7,10 +7,10 @@ export function titleFromNames(n: ProfileNames | null): string {
 }
 
 /** The title to set after the names change, or null to leave it.
- *  Follows when current === titleFromNames(before), or titleFromNames(before) === '' and current === untitled.
+ *  Follows when current === untitled or current === titleFromNames(before).
  *  Never returns ''. */
 export function nextTitle(current: string, before: ProfileNames | null, after: ProfileNames | null, untitled: string): string | null {
   const was = titleFromNames(before);
   const now = titleFromNames(after);
-  return now && (current === was || (!was && current === untitled)) ? now : null;
+  return now && (current === untitled || current === was) ? now : null;
 }

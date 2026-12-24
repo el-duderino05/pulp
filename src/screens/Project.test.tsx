@@ -1558,3 +1558,94 @@ it('a new character starts in First name', async () => {
   await user.click(screen.getByRole('menuitem', { name: 'Character' }));
   await waitFor(() => expect(document.activeElement).toBe(screen.queryByRole('textbox', { name: 'First name' })));
 });
+
+// Every rename_node is held until release() lets the oldest one go.
+async function closingWithHeldRename() {
+  const waiting: (() => void)[] = [];
+  const ctx = await setupProfile({ rename_node: () => new Promise<void>((r) => { waiting.push(r); }) });
+  await ctx.user.type(field('First name'), 'Ana');
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }); });
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  const release = async () => {
+    for (let i = 0; i < 5 && waiting.length; i++) { await act(async () => { waiting.shift()!(); }); await settle(); }
+    await act(async () => { await closing; });
+  };
+  return { ...ctx, release };
+}
+
+it('a title typed while the window close waits for a rename is kept', async () => {
+  const { calls, release } = await closingWithHeldRename();
+  act(() => { field('Title').focus(); });
+  fireEvent.change(field('Title'), { target: { value: 'The keeper' } });
+  await release();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana', 'The keeper']);
+  expect(win.destroy).toHaveBeenCalledOnce();
+});
+
+it('another name typed while the window close waits for a rename is saved', async () => {
+  const { calls, release } = await closingWithHeldRename();
+  fireEvent.change(field('Other names'), { target: { value: 'Nita' } });
+  await release();
+  expect(sent(calls, 'save_profile_facts').map((c) => c.args.names.other)).toEqual([[], ['Nita']]);
+  expect(win.destroy).toHaveBeenCalledOnce();
+});
+
+it('a rename that keeps failing does not hold Back for ever, and stops it once', async () => {
+  const { calls, user } = await setupProfile({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(field('First name'), 'Ana');
+  const back = () => user.click(screen.getByRole('button', { name: t('project.back') }));
+  await back();
+  await screen.findByRole('alert');
+  await settle();
+  expect(sent(calls, 'rename_node')).toHaveLength(1);
+  expect(sent(calls, 'close_project')).toEqual([]);
+  await back();
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+const flushByClosing = () => act(async () => { await win.handler!({ preventDefault() {} }); });
+
+it('a failed name-driven rename says which title, and the next names edit tries again', async () => {
+  let fail = true;
+  const { calls, user } = await setupProfile({ rename_node: () => (fail ? Promise.reject({ code: 'io', detail: 'locked' }) : null) }, 'Ana', 'Ana');
+  await user.type(field('Surname'), 'Reis');
+  await flushByClosing();
+  const banner = await screen.findByRole('alert');
+  expect(banner.textContent).toContain('Pulp couldn\'t change the title to \u201cAna Reis\u201d. Something went wrong: locked');
+  fail = false;
+  await user.type(field('Surname'), 'x');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana Reis', 'Ana Reisx']);
+});
+
+it('an item still called Untitled character follows its names, whatever they were', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana');
+  await user.clear(field('First name'));
+  await user.type(field('First name'), 'Bea');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Bea']);
+});
+
+it('a half-typed title that is escaped does not stop later following', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana', 'Ana');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('Surname'), { target: { value: 'Reis' } });
+  const title = field('Title');
+  act(() => { title.focus(); });
+  fireEvent.change(title, { target: { value: 'The k' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'rename_node')).toEqual([]);
+  fireEvent.keyDown(title, { key: 'Escape' });
+  vi.useRealTimers();
+  await user.type(field('Surname'), 'x');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana Reisx']);
+});
+
+it('a slash in a name reaches rename_node unchanged', async () => {
+  const { calls, user } = await setupProfile();
+  await user.type(field('First name'), 'Ana/Bea');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana/Bea');
+});

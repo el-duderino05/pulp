@@ -182,7 +182,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       await renaming.current;
       const seen = renaming.current;
       if (!((await editorRef.current?.flush()) ?? true)) return false;
-      // Saving a character's names can start a rename, and typing can land while one runs: go round again.
+      // Saving a character's names can start a rename, and typing can land while one runs: take it in and go round again.
+      // A failed rename has rolled its title back, so it is not sent again.
+      if (commitTitle) editorRef.current?.commitTitle();
       if (renaming.current === seen && !editorRef.current?.dirty()) return true;
     }
   };
@@ -195,7 +197,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       try {
         await renameNode(pid, id, title);
       } catch (e) {
-        setRenameError(friendlyMessage(e));
+        setRenameError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
         titleLost.current = true;
         throw e;
       }
@@ -497,7 +499,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const shown = editorRef.current;
     if (id === live.current.openId && shown && !shown.locked()) { shown.renameTitle(title); return; }
     void act(async () => {
-      await renameNode(pid, id, title);
+      try {
+        await renameNode(pid, id, title);
+      } catch (e) {
+        setError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
+        return;
+      }
       await refresh();
     });
   };

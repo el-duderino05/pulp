@@ -17,7 +17,8 @@ type Props = {
   id: string;
   kind?: string;
   facts: Facts;
-  onNames: (before: ProfileNames | null, after: ProfileNames | null) => void;
+  // Resolves false when the title was left behind (the rename failed, or the writer is typing one).
+  onNames: (before: ProfileNames | null, after: ProfileNames | null) => void | Promise<boolean>;
   onRemoved: (undo: () => void) => void;
   onState: (s: SaveState, error?: unknown) => void;
   onEdited: () => void;
@@ -53,6 +54,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
   const saved = useRef(JSON.stringify(data.names));
   // The names the title was last derived from. Clearing them all leaves it, so retyping still follows.
   const titled = useRef(data.names);
+  const followed = useRef(data.names); // the last of those the title did take
   const [draft, setDraft] = useState('');
   const draftRef = useRef('');
   const root = useRef<HTMLDivElement>(null);
@@ -69,8 +71,13 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
         if (!names || JSON.stringify(names) === saved.current) return;
         saved.current = JSON.stringify(names);
         const before = titled.current;
-        if (titleFromNames(names)) titled.current = names;
-        cb.current.onNames(before, names);
+        const next = titleFromNames(names) ? names : before;
+        titled.current = next;
+        // Not awaited: the facts are saved whatever becomes of the title.
+        void Promise.resolve(cb.current.onNames(before, names)).then((took) => {
+          if (took !== false) followed.current = next;
+          else if (titled.current === next) titled.current = followed.current; // so the next names edit tries again
+        });
       },
       onState: (st, e) => cb.current.onState(st, e),
     });

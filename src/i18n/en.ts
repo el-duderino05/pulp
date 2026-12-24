@@ -120,6 +120,7 @@ export const en = {
   'editor.toolbar': 'Writing tools',
   'editor.write': 'Write',
   'editor.revise': 'Revise',
+  'editor.renameFailed': "Pulp couldn't change the title to “{title}”. {reason}",
   'editor.saveFailed': "Pulp couldn't save your latest changes. {reason} Your text is safe in Pulp while it stays open, and Pulp will keep trying.",
   'checklist.done': 'Done',
   'checklist.notDone': 'Not done',

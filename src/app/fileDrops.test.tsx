@@ -2,19 +2,23 @@
 import { expect, it } from 'vitest';
 import { ignoreFileDrops } from './fileDrops';
 
-const drag = (type: string, types: string[]) => {
+const drag = (on: Node, type: string, types: string[]) => {
   const e = new Event(type, { cancelable: true, bubbles: true });
   Object.defineProperty(e, 'dataTransfer', { value: { types } });
-  document.body.dispatchEvent(e);
+  on.dispatchEvent(e);
   return e.defaultPrevented;
 };
 
-it('a file dragged in from outside never replaces the app; other drags are left alone', () => {
+it('nothing dragged in from outside replaces the app; text can still be dropped where one types', () => {
+  document.body.innerHTML = '<p>page</p><input><textarea></textarea><div contenteditable="true"><p>body</p></div>';
+  const [page, input, area, editor] = [...document.body.children];
+  const editable = [input, area, editor, editor.firstElementChild!, editor.firstElementChild!.firstChild!];
   const off = ignoreFileDrops(window);
   for (const type of ['dragover', 'drop']) {
-    expect(drag(type, ['Files'])).toBe(true);
-    expect(drag(type, ['text/plain'])).toBe(false);
+    for (const on of [page, ...editable]) expect(drag(on, type, ['Files'])).toBe(true);
+    expect(drag(page, type, ['text/uri-list', 'text/plain'])).toBe(true); // a link would open in place of Pulp
+    for (const on of editable) expect(drag(on, type, ['text/uri-list', 'text/plain'])).toBe(false);
   }
   off();
-  expect(drag('drop', ['Files'])).toBe(false);
+  expect(drag(page, 'drop', ['Files'])).toBe(false);
 });

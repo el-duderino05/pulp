@@ -24,6 +24,10 @@ it('starts following from the untitled title', () => {
   expect(nextTitle(U, n({}), n({ surname: 'Reis' }), U)).toBe('Reis');
 });
 
+it('follows from the untitled title whatever the earlier names were', () => {
+  expect(nextTitle(U, n({ first: 'Ana' }), n({ first: 'Bea' }), U)).toBe('Bea');
+});
+
 it('keeps a title the writer typed', () => {
   expect(nextTitle('The keeper', before, after, U)).toBeNull();
   expect(nextTitle('The keeper', null, after, U)).toBeNull();
