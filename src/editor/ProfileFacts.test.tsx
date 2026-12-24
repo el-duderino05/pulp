@@ -223,6 +223,16 @@ it('read-only facts show the note and never call save_profile_facts', async () =
   expectDesignRules(container);
 });
 
+it.each([['\\n', '\n'], ['\\r\\n', '\r\n'], ['a lone \\r', '\r'], ['two breaks', '\n\n']])('read-only facts show words split by %s apart', (_name, br) => {
+  const two = (a: string, b: string) => a + br + b;
+  const { container } = setup({ facts: { editable: false,
+    names: { first: two('Ana', 'Rita'), surname: two('Reis', 'Lima'), full: two('Ana', 'Lima'), other: [two('Ni', 'Na')] },
+    fields: [{ label: two('Eye', 'colour'), value: two('Grey', 'green') + br }] } });
+  const texts = (selector: string) => [...container.querySelectorAll(selector)].map((e) => e.textContent!.trim());
+  expect(texts('dd')).toEqual(['Ana Rita', 'Reis Lima', 'Ana Lima', 'Ni Na', 'Grey green']);
+  expect(texts('dt').slice(-1)).toEqual(['Eye colour']);
+});
+
 it('follows the design rules', () => {
   expectDesignRules(setup({ facts: facts({ names: { ...noNames, other: ['Aninhas'] } }) }).container);
 });

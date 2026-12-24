@@ -138,6 +138,40 @@ fn odd_shapes_are_read_only() {
     }
 }
 
+/// Pulp edits names and fields in one-line boxes, which drop line breaks and so join words.
+#[test]
+fn line_breaks_make_facts_read_only() {
+    let mut cases = vec!["fields:\n- label: Looks\n  value: |\n    Tall\n".to_string()];
+    for text in ["Tall\\nGrey", "Tall\\r\\nGrey", "Tall\\rGrey", "Tall\\n"] {
+        cases.extend([
+            format!("names: {{first: \"{text}\"}}"),
+            format!("names: {{surname: \"{text}\"}}"),
+            format!("names: {{full: \"{text}\"}}"),
+            format!("names: {{other: \"{text}\"}}"),
+            format!("names: {{other: [Nina, \"{text}\"]}}"),
+            format!("fields: [{{label: \"{text}\", value: x}}]"),
+            format!("fields: [{{label: Looks, value: \"{text}\"}}]"),
+        ]);
+    }
+    for yaml in cases {
+        let (_d, mut p, id, file) = hand_edited(&yaml);
+        let facts = profile_facts(&p.read_item(&id).unwrap().header);
+        assert!(!facts.editable, "{yaml}");
+        // Still there to be shown, breaks and all.
+        let shown = serde_norway::to_string(&facts).unwrap();
+        assert!(shown.contains("Tall"), "{yaml}");
+        let before = std::fs::read(&file).unwrap();
+        assert!(
+            p.save_profile_facts(&id, None, &[field("Age", "1")])
+                .is_err(),
+            "{yaml}"
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), before, "{yaml}");
+    }
+    let facts = facts_of("fields: [{label: Looks, value: \"Tall\\r\\nGrey\\rEyes\\n\"}]");
+    assert_eq!(facts.fields, vec![field("Looks", "Tall\r\nGrey\rEyes\n")]);
+}
+
 #[test]
 fn a_read_only_profile_still_shows_what_it_can() {
     let facts = facts_of(

@@ -30,6 +30,8 @@ type Row = ProfileField & { key: number };
 type Data = { names: ProfileNames | null; rows: Row[] };
 
 const PARTS = [['first', 'profile.first'], ['surname', 'profile.surname'], ['full', 'profile.full']] as const;
+// Only read-only facts can hold line breaks. A lone \r may not show at all, which would join two words.
+const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ');
 const blank = (f: ProfileField) => !f.label.trim() && !f.value.trim();
 
 // What the core is sent. It drops wholly blank rows too, so adding or removing one is not an edit.
@@ -169,7 +171,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
   if (!facts.editable) {
     const n = data.names;
     const shown = [
-      ...PARTS.flatMap(([part, key]) => (n?.[part] ? [{ label: t(key), value: n[part] }] : [])),
+      ...PARTS.flatMap(([part, key]) => (n?.[part] ? [{ label: t(key), value: oneLine(n[part]) }] : [])),
       ...(n?.other.length ? [{ label: t('profile.other'), value: null }] : []),
     ];
     return (
@@ -179,13 +181,13 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
           {shown.map((r) => (
             <div key={r.label} className="facts-row">
               <dt className="facts-label">{r.label}</dt>
-              <dd className="facts-value">{r.value ?? n!.other.map((o, i) => <span key={i} className="name-tag">{o}</span>)}</dd>
+              <dd className="facts-value">{r.value ?? n!.other.map((o, i) => <span key={i} className="name-tag">{oneLine(o)}</span>)}</dd>
             </div>
           ))}
           {data.rows.map((r) => (
             <div key={r.key} className="facts-row">
-              <dt className="facts-label">{r.label}</dt>
-              <dd className="facts-value">{r.value}</dd>
+              <dt className="facts-label">{oneLine(r.label)}</dt>
+              <dd className="facts-value">{oneLine(r.value)}</dd>
             </div>
           ))}
         </dl>

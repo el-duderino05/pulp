@@ -46,10 +46,11 @@ fn text(value: &Value) -> Option<String> {
     }
 }
 
-/// `text`, clearing `editable` when the value cannot be shown as text.
+/// `text`, clearing `editable` when a one-line box could not hold the value: it is not text, or has a
+/// line break, even a last one. The box would drop the break, and the next save would lose it.
 fn read(value: &Value, editable: &mut bool) -> Option<String> {
     let text = text(value);
-    *editable &= text.is_some();
+    *editable &= text.as_ref().is_some_and(|t| !t.contains(['\n', '\r']));
     text
 }
 
