@@ -276,6 +276,7 @@ input {
 .add-profile { position: relative; }
 .add-profile .btn svg:last-child { margin-left: auto; }
 .add-profile .menu { left: 0; right: auto; top: calc(100% + 4px); }
+.add-profile .menu button:focus { background: var(--teal-tint); } /* the preselected kind shows even when the menu was opened by mouse */
 .project-tree { flex: 1; overflow: auto; padding: 0 8px; }
 .tree { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tree-wrap { position: relative; }

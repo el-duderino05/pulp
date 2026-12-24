@@ -1244,3 +1244,34 @@ it('folder context menu offers New note, New character, New place, New item', as
   await user.pointer({ keys: '[MouseRight]', target: item('Chapter 1') });
   expect(screen.queryByRole('menuitem', { name: 'New note' })).toBeNull();
 });
+
+it('Back stops once when a title rename failed, so the error is not lost with the screen', async () => {
+  const { calls, user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  const back = screen.getByRole('button', { name: t('project.back') });
+  await user.type(titleField(), ' bis');
+  await user.click(back);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(sent(calls, 'close_project')).toHaveLength(0);
+  await user.click(back);
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+it('closing the window stops once when a title rename failed', async () => {
+  const { user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(titleField(), ' bis');
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(win.destroy).not.toHaveBeenCalled();
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('a tree action waits for a title rename that is still on its way', async () => {
+  let finish = () => {};
+  const { calls, user } = await setup({ rename_node: () => new Promise<null>((r) => { finish = () => r(null); }) });
+  await user.type(titleField(), ' bis');
+  await user.click(screen.getByRole('button', { name: t('project.newFolder') }));
+  expect(sent(calls, 'create_folder')).toHaveLength(0);
+  await act(async () => finish());
+  await waitFor(() => expect(sent(calls, 'create_folder')).toHaveLength(1));
+});

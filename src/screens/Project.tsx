@@ -76,6 +76,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [saveError, setSaveError] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<string | null>(null); // its own: a click that follows the blur must not clear it
   const renaming = useRef<Promise<void> | null>(null); // a title rename still on its way
+  const titleLost = useRef(false); // one failed: Back and close stop once, or the error goes with the screen
   const titleFocus = useRef<string | null>(null); // the new item whose title takes the cursor, once
   const [kindMenu, setKindMenu] = useState(false);
   const profileRef = useRef<HTMLButtonElement>(null);
@@ -110,6 +111,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setBusy(true);
     setError(null);
     try {
+      await renaming.current; // tree changes never overlap a title rename
       await fn();
     } catch (e) {
       setError(friendlyMessage(e));
@@ -118,6 +120,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setBusy(false);
     }
   }, []);
+
+  const stopForLostTitle = () => {
+    const stop = titleLost.current;
+    titleLost.current = false;
+    return stop;
+  };
 
   // The path popover: Escape or a click outside closes it; focus goes back to the name.
   useEffect(() => {
@@ -181,9 +189,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         await renameNode(pid, id, title);
       } catch (e) {
         setRenameError(friendlyMessage(e));
+        titleLost.current = true;
         throw e;
       }
       setRenameError(null);
+      titleLost.current = false;
       setDoc((d) => (d && live.current.openId === id ? { ...d, title } : d));
       try {
         setTree(await projectTree(pid));
@@ -356,7 +366,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
-          if (!(await leaveDocument())) return;
+          if (!(await leaveDocument()) || stopForLostTitle()) return;
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
           editorRef.current?.lock(true);
           try {
@@ -387,6 +397,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const handleClose = async () => {
       let saved = false;
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
+      if (stopForLostTitle()) return; // its banner is showing; closing again quits
       if (!saved) {
         if (!quitAnyway.current) {
           quitAnyway.current = true;
@@ -578,7 +589,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
-        {renameError && <ErrorBanner message={renameError} onDismiss={() => setRenameError(null)} />}
+        {renameError && <ErrorBanner message={renameError} onDismiss={() => { setRenameError(null); titleLost.current = false; }} />}
         {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
           {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped
