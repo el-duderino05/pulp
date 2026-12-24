@@ -270,6 +270,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
+    live.current.openId = id; // a rename that ends before the next render must not retitle this item
   }, [pid, closeSnapshot]);
 
   useEffect(() => {
