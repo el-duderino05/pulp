@@ -401,6 +401,7 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .section-empty { display: flex; align-items: center; min-height: 36px; margin: -4px 0 0; padding: 0 8px 0 0; border: none; border-radius: 3px; background: none; font: italic 18px/1.6 var(--font-doc); color: var(--muted); cursor: pointer; user-select: none; }
 .section-anchor { position: absolute; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
 .section-anchor .menu button { font: inherit; }
+.section-anchor .menu button:disabled { opacity: 0.5; background: none; cursor: default; }
 .section-anchor .menu { top: 0; right: 0; width: max-content; }
 .section-anchor li:last-child { border-top: 1px solid var(--hairline); }
 .menu-hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
