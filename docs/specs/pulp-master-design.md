@@ -736,6 +736,7 @@ Gonçalo does not review code directly, so automated tests are the main proof th
 - **Private items** never appear in exports unless ticked.
 - **Text and file names** (§4.8): NFC normalisation, the file-name rule (accents, forbidden characters, reserved names, case clashes), schema validation of every JSON file.
 - **Default shortcuts** on Portuguese, Spanish, French, German and Polish keyboard layouts.
+- **Notes and profiles:** profile facts are read leniently and saved without touching the body; checklists round-trip; a 1a build reads 1b notes and profiles.
 
 **Performance targets** (make "lightweight" testable):
 
