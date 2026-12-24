@@ -13,13 +13,14 @@ import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Text } from '@tiptap/extension-text';
 import { Underline } from '@tiptap/extension-underline';
+import { joinBackward, joinForward } from '@tiptap/pm/commands';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state';
 import { Gapcursor, UndoRedo } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import type { ItemType } from '../app/core';
 import { t } from '../i18n/en';
-import { FORMAT_SETS, toHeading, type FormatAction } from './formats';
+import { FORMAT_SETS, joinKeepingBreaks, toHeading, type FormatAction } from './formats';
 import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
@@ -56,6 +57,10 @@ const PulpHeading = Heading.extend({
   content: 'text*',
   marks: '_',
   ...noRules,
+  // Every Backspace and Delete key runs these two, on every system.
+  addCommands() {
+    return { ...this.parent?.(), joinBackward: joinKeepingBreaks(joinBackward), joinForward: joinKeepingBreaks(joinForward) };
+  },
   addKeyboardShortcuts() {
     return Object.fromEntries(
       ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => toHeading(this.editor, level)]),

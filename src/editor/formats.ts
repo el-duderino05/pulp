@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // What each item type may format, and the one way to make a heading. Shared by the bar and the shortcuts.
-import type { Editor } from '@tiptap/core';
+import type { CommandProps, Editor } from '@tiptap/core';
 import type { Level } from '@tiptap/extension-heading';
+import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { Transaction } from '@tiptap/pm/state';
+import { EditorState, type Command, type Transaction } from '@tiptap/pm/state';
 import type { ItemType } from '../app/core';
 
 export type FormatAction = 'bold' | 'italic' | 'underline' | 'strike' | 'heading' | 'bulletList' | 'orderedList' | 'taskList';
@@ -67,3 +68,23 @@ export function toHeading(editor: Editor, level: Level, toggle = false): boolean
     })
     .run();
 }
+
+const countBreaks = (doc: PMNode) => {
+  let n = 0;
+  doc.descendants((node) => { if (node.type.name === 'hardBreak') n++; });
+  return n;
+};
+
+/** Runs a join (Backspace or Delete at the edge of a block), keeping words apart when a paragraph ends up in a heading. */
+export const joinKeepingBreaks = (join: Command) => () => ({ state, tr, dispatch }: CommandProps): boolean => {
+  // Tried on a copy first: only a join that would drop a break is done differently.
+  let drops = false;
+  const copy = EditorState.create({ doc: tr.doc, selection: tr.selection });
+  if (dispatch) join(copy, (tried) => { drops = countBreaks(tried.doc) < countBreaks(tr.doc); });
+  if (!drops) return join(state, dispatch);
+  closeHistory(tr); // swapping breaks all over the document must not tie this to an edit made just before
+  const stand = hideBreaks(tr);
+  const joined = join(state, dispatch);
+  restoreBreaks(tr, stand);
+  return joined;
+};

@@ -7,6 +7,7 @@ import type { ItemType } from '../app/core';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { pulpExtensions } from './extensions';
 import { toHeading } from './formats';
+import { ProfileSections } from './sections';
 
 let editor: Editor | undefined;
 afterEach(() => editor?.destroy());
@@ -125,6 +126,113 @@ describe('no heading command removes a line break without leaving a space', () =
     }
     expect(selections.length).toBeGreaterThan(20);
     expect(failures.slice(0, 5)).toEqual([]);
+  });
+});
+
+describe('merging a paragraph into a heading keeps words apart', () => {
+  const plain = (e: Editor, key: string, keyCode: number) =>
+    e.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true }));
+  const type = (e: Editor, char: string) =>
+    e.view.dom.dispatchEvent(new KeyboardEvent('keypress', { key: char, charCode: char.charCodeAt(0), bubbles: true, cancelable: true }));
+  const starts = (e: Editor) => {
+    const out: number[] = [];
+    e.state.doc.descendants((n, pos) => { if (n.isTextblock) out.push(pos + 1); });
+    return out;
+  };
+  // The cursor goes to either side of the edge between the first two blocks.
+  const keys: [string, (e: Editor) => void][] = [
+    ['Backspace', (e) => { e.commands.setTextSelection(starts(e)[1]!); plain(e, 'Backspace', 8); }],
+    ['Ctrl+Backspace', (e) => { e.commands.setTextSelection(starts(e)[1]!); press(e, 'Backspace', 8); }],
+    ['Delete', (e) => { e.commands.setTextSelection(starts(e)[1]! - 2); plain(e, 'Delete', 46); }],
+    ['Ctrl+Delete', (e) => { e.commands.setTextSelection(starts(e)[1]! - 2); press(e, 'Delete', 46); }],
+  ];
+  const mountIn = (md: string, type: ItemType) => {
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: [...pulpExtensions(() => type), ...(type === 'profile' ? [ProfileSections] : [])],
+      content: parseBody(md),
+      enableInputRules: false,
+      enablePasteRules: false,
+    });
+    return editor;
+  };
+
+  describe.each(keys)('%s', (_name, run) => {
+    it.each([
+      ['one break', '## Head\n\nOne\\\ntwo\n', '## HeadOne two!\n'],
+      ['several breaks', '## Head\n\nOne\\\ntwo\\\nthree\n', '## HeadOne two three!\n'],
+      ['marks around the break', '## Head\n\n**One**\\\n**two** *three*\n', '## Head**One** **two** *three!*\n'],
+      ['breaks elsewhere stay breaks', '## Head\n\nOne\\\ntwo\n\nThree\\\nfour\n', '## HeadOne two\n\nThree\\\nfour!\n'],
+    ])('%s, undone in one step', (_what, md, merged) => {
+      for (const type of ['document', 'profile'] as ItemType[]) {
+        const e = mountIn(md, type);
+        const before = e.getJSON();
+        e.commands.insertContentAt(e.state.doc.content.size - 1, '!'); // typed just before: not part of the merge's undo
+        const typed = e.getJSON();
+        run(e);
+        expect(written(e)).toBe(merged);
+        expect([e.state.selection.from, e.state.selection.to]).toEqual([5, 5]); // the cursor stays where the two met
+        e.commands.undo();
+        expect(e.getJSON()).toEqual(typed);
+        e.commands.undo();
+        expect(e.getJSON()).toEqual(before);
+        e.destroy();
+      }
+    });
+
+    it.each([
+      ['no break', '## Head\n\nOne two\n', '## HeadOne two\n'],
+      ['a paragraph with a break joins a paragraph', 'Zero\n\nOne\\\ntwo\n', 'ZeroOne\\\ntwo\n'],
+      ['a heading joins a paragraph with a break', 'One\\\ntwo\n\n## Head\n', 'One\\\ntwoHead\n'],
+    ])('%s: as before, in one ordinary step', (_what, md, merged) => {
+      const e = mountIn(md, 'document');
+      const steps: number[] = [];
+      e.on('update', ({ transaction }) => steps.push(transaction.steps.length));
+      run(e);
+      expect(written(e)).toBe(merged);
+      expect(steps).toEqual([1]);
+    });
+  });
+
+  it('Backspace inside the text only deletes, and at the very start of the document changes nothing', () => {
+    const e = mountIn('One\\\ntwo\n\n## Head\n', 'document');
+    let updates = 0;
+    e.on('update', () => updates++);
+    e.commands.setTextSelection(1);
+    plain(e, 'Backspace', 8);
+    expect(updates).toBe(0);
+    expect(written(e)).toBe('One\\\ntwo\n\n## Head\n');
+  });
+
+  it.each([
+    ['Backspace', (e: Editor) => plain(e, 'Backspace', 8), ''],
+    ['Delete', (e: Editor) => plain(e, 'Delete', 46), ''],
+    ['typing', (e: Editor) => type(e, 'x'), 'x'],
+    ['cutting', (e: Editor) => e.view.dispatch(e.state.tr.deleteSelection()), ''], // what ProseMirror's cut runs
+  ])('%s over a selection from a heading into a paragraph joins no words', (_name, run, added) => {
+    const md = '## Head\n\nOne\\\ntwo\\\nthree\n';
+    for (const type of ['document', 'profile'] as ItemType[]) {
+      const count = mountIn(md, type).state.doc.content.size;
+      editor!.destroy();
+      for (let from = 1; from <= 5; from++) {
+        for (let to = 7; to < count; to++) {
+          const e = mountIn(md, type);
+          const before = e.getJSON();
+          const text = (a: number, b: number) => e.state.doc.textBetween(a, b, ' ', ' ');
+          const words = (s: string) => s.replace(/\s+/g, ' ').trim();
+          const [head, tail] = [text(0, from), text(to, count)];
+          e.commands.setTextSelection({ from, to });
+          run(e);
+          const after = words(text(0, e.state.doc.content.size));
+          // The two ends may meet, as in any deletion; nothing after the selection may.
+          const ok = [`${head}${added}${tail}`, `${head}${added} ${tail}`].map(words);
+          expect(ok, `${type} ${from}-${to}`).toContain(after);
+          e.commands.undo();
+          expect(e.getJSON(), `${type} ${from}-${to}`).toEqual(before);
+          e.destroy();
+        }
+      }
+    }
   });
 });
 
