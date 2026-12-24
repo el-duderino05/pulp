@@ -178,8 +178,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   // The snapshot timer passes false: it must not commit a half-typed title.
   const leaveDocument = async (commitTitle = true) => {
     if (commitTitle) editorRef.current?.commitTitle();
-    await renaming.current;
-    return (await editorRef.current?.flush()) ?? true;
+    for (;;) {
+      await renaming.current;
+      const seen = renaming.current;
+      if (!((await editorRef.current?.flush()) ?? true)) return false;
+      // Saving a character's names can start a rename, and typing can land while one runs: go round again.
+      if (renaming.current === seen && !editorRef.current?.dirty()) return true;
+    }
   };
 
   // Outside `act`, which drops calls while busy: the blur that commits a title is often followed by a click that must land.
@@ -488,6 +493,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setRenamingId(null);
     const f = find(live.current.tree, id);
     if (title === null || !title.trim() || !f || title === f.node.title) return;
+    // The open item goes through its title field, so a title following the names sees this one on its way.
+    const shown = editorRef.current;
+    if (id === live.current.openId && shown && !shown.locked()) { shown.renameTitle(title); return; }
     void act(async () => {
       await renameNode(pid, id, title);
       await refresh();

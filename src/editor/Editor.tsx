@@ -3,16 +3,28 @@ import type { Editor as TiptapEditor } from '@tiptap/core';
 import { Selection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { saveDocument, type DocumentView } from '../app/core';
 import { itemLook } from '../components/itemLook';
+import UndoNotice from '../components/UndoNotice';
+import { t } from '../i18n/en';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
+import ProfileFacts, { type FactsHandle } from './ProfileFacts';
+import { nextTitle } from './profileTitle';
 import TitleField, { type TitleHandle } from './TitleField';
 import { countWords } from './words';
 
-export type EditorHandle = { flush(): Promise<boolean>; commitTitle(): void; focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean };
+export type EditorHandle = {
+  flush(): Promise<boolean>; commitTitle(): void; renameTitle(title: string): void;
+  focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+};
+
+// Body and facts save on their own; the screen hears about whichever is worse off.
+const RANK: Record<SaveState, number> = { saved: 0, unsaved: 1, saving: 2, failed: 3 };
+type Saver = 'body' | 'facts';
 
 type Props = {
   project: string;
@@ -36,6 +48,20 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
+  const factsRef = useRef<FactsHandle>(null);
+  const [removal, setRemoval] = useState<{ n: number; undo: () => void } | null>(null);
+  const removals = useRef(0);
+  const sheet = useRef<HTMLElement>(null);
+  const states = useRef<Record<Saver, { s: SaveState; e?: unknown }>>({ body: { s: 'saved' }, facts: { s: 'saved' } });
+  const worst = (): Saver => (RANK[states.current.facts.s] > RANK[states.current.body.s] ? 'facts' : 'body');
+  const report = (who: Saver, s: SaveState, e?: unknown) => {
+    const before = states.current[worst()].s;
+    states.current[who] = { s, e };
+    const now = states.current[worst()];
+    // The other one's news must not bring back a dismissed failure.
+    if (worst() === who || now.s !== before) cb.current.onState(now.s, now.e);
+  };
+  const edited = () => { setRemoval(null); cb.current.onEdited(); };
   const itemType = useRef(doc.itemType ?? 'document');
   itemType.current = doc.itemType ?? 'document'; // read by the shortcuts, which are set up once
 
@@ -49,7 +75,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     onUpdate: ({ editor: ed, transaction }) => {
       if (!transaction.docChanged) return;
       saver.current?.edited();
-      cb.current.onEdited();
+      edited();
       clearTimeout(wordTimer.current);
       wordTimer.current = setTimeout(() => cb.current.onWords(countWords(ed.getJSON() as never)), 500);
     },
@@ -60,7 +86,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     const s = new Autosaver({
       save: (body) => saveDocument(project, id, body),
       serialize: () => serializeBody(normalizeDoc(editor.getJSON() as never)),
-      onState: (st, e) => cb.current.onState(st, e),
+      onState: (st, e) => report('body', st, e),
     });
     saver.current = s;
     onReady?.(editor);
@@ -78,10 +104,15 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   }, [editor, doc.title]);
 
   useImperativeHandle(ref, () => ({
-    flush: async () => (await saver.current?.flush()) ?? true,
-    commitTitle: () => titleRef.current?.commit(),
+    flush: async () => { // both are tried, even when the first fails
+      const facts = (await factsRef.current?.flush()) ?? true;
+      const body = (await saver.current?.flush()) ?? true;
+      return facts && body;
+    },
+    commitTitle: () => { titleRef.current?.commit(); factsRef.current?.commitDraft(); },
+    renameTitle: (title) => titleRef.current?.rename(title),
     focus: () => { editor?.commands.focus(); },
-    dirty: () => saver.current?.dirty ?? false,
+    dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
     lock: (on) => { setLocked(on); editor?.setEditable(!on); },
     locked: () => !editor?.isEditable,
   }), [editor]);
@@ -92,15 +123,30 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     editor.view.focus(); // now: commands.focus() waits a frame
   };
   const { Icon, word } = itemLook(doc.itemType, doc.profileKind);
+  const facts = doc.itemType === 'profile' ? doc.facts : undefined;
+  // A new character starts at First name; anything else, or one whose facts are read-only, at the title.
+  const nameFirst = !!focusTitle && doc.profileKind === 'character' && !!facts?.editable;
 
   return (
-    <article className="sheet">
+    <article className="sheet" ref={sheet}>
       {word && <p className="kind-line"><Icon />{word}</p>}
       <h1>
-        <TitleField ref={titleRef} title={doc.title} onCommit={onRename} onEnter={toBody} focusOnMount={focusTitle} readOnly={locked} />
+        <TitleField ref={titleRef} title={doc.title} onCommit={onRename} onEnter={toBody} focusOnMount={focusTitle && !nameFirst} readOnly={locked} />
       </h1>
+      {facts && (
+        <ProfileFacts
+          ref={factsRef} project={project} id={id} kind={doc.profileKind} facts={facts} locked={locked} focusFirstName={nameFirst}
+          onState={(st, e) => report('facts', st, e)} onEdited={edited}
+          onNames={(before, after) => titleRef.current?.follow((current) => nextTitle(current, before, after, t('untitled.character')))}
+          onRemoved={(undo) => setRemoval({ n: ++removals.current, undo })}
+        />
+      )}
       <EditorContent editor={editor} className="editor-body" />
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
+      {removal && !locked && createPortal(
+        <UndoNotice key={removal.n} message={t('profile.fieldRemoved')} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
+        sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet
+      )}
     </article>
   );
 });

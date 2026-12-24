@@ -2,7 +2,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { t } from '../i18n/en';
 
-export type TitleHandle = { commit(): void };
+export type TitleHandle = {
+  commit(): void;
+  rename(title: string): void; // from the tree
+  /** A title of the app's choosing, given what the item is called or is about to be. Never over unsent typing. */
+  follow(pick: (current: string) => string | null): void;
+};
 
 type Props = {
   title: string;
@@ -31,7 +36,7 @@ const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, o
     sent.current = title;
   }, [title]);
 
-  // Once only. Task 7 moves a character's first focus to its First name field: Project then leaves this off for characters.
+  // Once only.
   useEffect(() => {
     if (!focusOnMount) return;
     input.current?.focus();
@@ -57,7 +62,16 @@ const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, o
       },
     );
   };
-  useImperativeHandle(ref, () => ({ commit }));
+  const rename = (next: string) => { show(next); commit(); };
+  useImperativeHandle(ref, () => ({
+    commit,
+    rename,
+    follow: (pick) => {
+      if (typed.current !== sent.current) return;
+      const next = pick(sent.current);
+      if (next !== null) rename(next);
+    },
+  }));
 
   return (
     // The wrapper's hidden copy of the text gives the textarea its height: it follows the text and the width in any webview.

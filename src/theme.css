@@ -362,6 +362,34 @@ input {
 .mode-group button { min-width: 72px; padding: 0 12px; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
 .mode-group button[aria-pressed="true"] { background: var(--teal-tint); color: var(--ink); font-weight: 600; }
 .project-write .project-scroll h1, .project-write .kind-line { display: none; } /* the title is in the slim bar */
+.project-write .profile-facts { display: none; } /* Write is the text alone; hidden, so a pending save still happens */
+
+/* A profile's names and fields: label and value in two columns, one above the other when narrow. */
+.profile-facts { display: flex; flex-direction: column; align-items: flex-start; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+.facts { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: 16px; align-self: stretch; margin: 0; }
+.facts-row { display: contents; }
+.facts-group { grid-column: 1 / -1; margin: 16px 0 2px; font-size: 12px; color: var(--muted); }
+.facts:first-of-type .facts-group { margin-top: 0; }
+.facts-label, .facts-value { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 37px; margin: 0; border-bottom: 1px solid var(--hairline); }
+.facts-label { color: var(--muted); }
+.facts-value { overflow-wrap: anywhere; }
+.facts-input { flex: 1; min-width: 0; min-height: 36px; box-sizing: border-box; font: inherit; color: inherit; caret-color: var(--teal); background: transparent; border: none; border-radius: 3px; padding: 0 4px; }
+.facts-input::placeholder { color: var(--muted); }
+.facts .btn-icon.facts-grip { margin-left: -40px; cursor: grab; } /* in the sheet's margin, so labels line up and keep their width */
+.facts .btn-icon { flex: none; color: var(--muted); }
+.facts-grip:disabled, .facts .btn-icon:disabled, .add-field:disabled { opacity: 0.5; cursor: default; }
+.facts-tags { flex-wrap: wrap; }
+.facts-tags .facts-input { flex-basis: 120px; }
+.name-tag { display: inline-flex; align-items: center; max-width: 100%; padding-left: 10px; border: 1px solid var(--hairline); border-radius: 999px; font-size: 13px; }
+span.name-tag:not(:has(button)) { padding-right: 10px; }
+.add-field { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.project-main { position: relative; }
+.undo-notice { position: absolute; left: 50%; bottom: 16px; z-index: 15; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; white-space: nowrap; padding: 6px 6px 6px 16px; border-radius: 3px; background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-raised); font-family: var(--font-ui); font-size: 14px; }
+@media (pointer: coarse) { .facts .btn-icon.facts-grip { margin-left: -48px; } .facts-input { min-height: 44px; } .facts-label, .facts-value { min-height: 45px; } .add-field { min-height: 44px; } }
+@media (max-width: 720px) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts-label { min-height: 24px; margin-top: 6px; border-bottom: none; font-size: 13px; }
+}
 /* Write: the sheet's shadow and edge fade to the desk colour. */
 .project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 

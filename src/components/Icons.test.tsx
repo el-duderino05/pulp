@@ -10,7 +10,7 @@ const all = Object.entries(Icons);
 describe('Icons', () => {
   it('exports every icon the screens use', () => {
     expect(all.map(([name]) => name).sort()).toEqual([
-      'BoldIcon', 'BooksIcon', 'CameraIcon', 'CaretDownIcon', 'ClockIcon', 'CloudIcon', 'CubeIcon', 'DocumentIcon', 'FolderIcon', 'HeadingIcon', 'InfoIcon', 'ItalicIcon',
+      'BoldIcon', 'BooksIcon', 'CameraIcon', 'CaretDownIcon', 'ClockIcon', 'CloudIcon', 'CubeIcon', 'DocumentIcon', 'FolderIcon', 'GripIcon', 'HeadingIcon', 'InfoIcon', 'ItalicIcon',
       'ListIcon', 'LockIcon', 'MapPinIcon', 'NoteIcon', 'OrderedListIcon', 'PlusIcon', 'SidebarIcon', 'StrikeIcon', 'TaskListIcon', 'TrashIcon',
       'UnderlineIcon', 'UserIcon', 'WarningIcon', 'XIcon',
     ]);

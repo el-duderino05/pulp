@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { act, cleanup, configure, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -1358,4 +1358,182 @@ it('the open item decides the folder, not a row the arrows passed over', async (
   await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
   await user.click(screen.getByRole('menuitem', { name: 'Character' }));
   await waitFor(() => expect(sent(calls, 'create_profile')[0]?.args.folder).toBe('fv'));
+});
+
+// --- Profile facts ---
+
+const noNames = { first: null, surname: null, full: null, other: [] as string[] };
+const profile = (title: string, first: string | null = null) => ({
+  title, body: 'About her.', itemType: 'profile', profileKind: 'character',
+  facts: { names: { ...noNames, first }, fields: [{ label: 'Age', value: '' }, { label: 'Occupation', value: '' }], editable: true },
+});
+// d1 is a character, everything else a plain document.
+async function setupProfile(over: Record<string, (args: any) => unknown> = {}, first: string | null = null, title = 'Untitled character') {
+  const state = { title, first };
+  const calls = mock({
+    read_document: (a) => (a.id === 'd1' ? profile(state.title, state.first) : { title: `Title ${a.id}`, body: `Body of ${a.id}` }),
+    rename_node: (a) => { if (a.id === 'd1') state.title = a.title; return null; },
+    ...over,
+  });
+  const user = userEvent.setup();
+  const view = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: title });
+  return { calls, user, state, view };
+}
+const field = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+const prose = () => document.querySelector<HTMLElement>('.ProseMirror')!;
+const order = (calls: { cmd: string; args: any }[]) =>
+  calls.filter((c) => ['save_profile_facts', 'save_document', 'rename_node', 'read_document'].includes(c.cmd))
+    .map((c) => `${c.cmd}:${c.args.id}`).slice(1); // drop the first read
+
+it('editing the first name of an untitled character renames it', async () => {
+  const { calls, user } = await setupProfile();
+  await user.type(field('First name'), 'Ana');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'Ana' }]);
+  expect(order(calls)).toEqual(['save_profile_facts:d1', 'rename_node:d1', 'read_document:d2']);
+});
+
+it('the next item is not read until a rename started by the flush is done; Back waits too', async () => {
+  let done!: () => void;
+  const { calls, user } = await setupProfile({ rename_node: () => new Promise<void>((r) => { done = r; }) });
+  await user.type(field('First name'), 'Ana');
+  await user.click(item('Chapter 2'));
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  expect(sent(calls, 'read_document')).toHaveLength(1);
+  await act(async () => { done(); });
+  await screen.findByRole('heading', { name: 'Title d2' });
+});
+
+it('closing the window flushes the facts and the rename they start', async () => {
+  const { calls, user } = await setupProfile();
+  await user.type(field('First name'), 'Ana');
+  await act(async () => { await win.handler!({ preventDefault() {} }); });
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana');
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('a title the writer typed but has not committed wins over the names', async () => {
+  const { calls, user } = await setupProfile();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('First name'), { target: { value: 'Ana' } });
+  const title = field('Title');
+  act(() => { title.focus(); });
+  fireEvent.change(title, { target: { value: 'The keeper' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node')).toEqual([]);
+  expect(title.value).toBe('The keeper');
+  vi.useRealTimers();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['The keeper']);
+});
+
+it('a tree rename still on its way is not overwritten by the names', async () => {
+  let done!: () => void;
+  const { calls } = await setupProfile({ rename_node: () => new Promise<void>((r) => { done = r; }) });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('First name'), { target: { value: 'Ana' } });
+  act(() => { fireEvent.click(item('Chapter 1')); });
+  fireEvent.keyDown(item('Chapter 1'), { key: 'F2' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const input = screen.getByRole('textbox', { name: t('project.renameLabel', { title: 'Chapter 1' }) });
+  fireEvent.change(input, { target: { value: 'The keeper' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['The keeper']);
+  await act(async () => { done(); });
+});
+
+it('switching items flushes pending facts and body saves', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana', 'My own title');
+  await user.type(field('Occupation'), 'Keeper');
+  await user.click(prose());
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(order(calls)).toEqual(['save_profile_facts:d1', 'save_document:d1', 'read_document:d2']);
+  expect(sent(calls, 'rename_node')).toEqual([]);
+});
+
+for (const [broken, label] of [['save_profile_facts', 'facts'], ['save_document', 'body']] as const) {
+  it(`a failed ${label} save is not hidden by the other one succeeding, and keeps the item open`, async () => {
+    const { calls, user } = await setupProfile({ [broken]: () => Promise.reject({ code: 'io', detail: 'locked' }) }, 'Ana', 'Mine');
+    await user.type(field('Occupation'), 'Keeper');
+    await user.click(prose());
+    await user.keyboard('x');
+    await user.click(item('Chapter 2'));
+    await screen.findByRole('alert');
+    expect(sent(calls, 'save_profile_facts')).not.toEqual([]);
+    expect(sent(calls, 'save_document')).not.toEqual([]);
+    expect(screen.queryByText(t('editor.saved'))).toBeNull();
+    expect(sent(calls, 'read_document')).toHaveLength(1);
+    expect(field('Occupation').value).toBe('Keeper');
+  });
+}
+
+it('a re-read after a tree action keeps newer facts on screen and leaves focus alone', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  const input = field('Occupation');
+  await act(async () => { await runCommand('project.newFolder'); });
+  expect(field('Occupation')).toBe(input);
+  expect(input.value).toBe('Keeper');
+});
+
+it('a facts-only edit gets the closing snapshot', async () => {
+  const { calls, user } = await setupProfile({ take_snapshot: () => 's1' }, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'take_snapshot').map((c) => c.args.kind)).toEqual([{ kind: 'close' }]);
+});
+
+it('restoring a snapshot shows the restored facts and saves nothing over them', async () => {
+  let restored = false;
+  const { calls, user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => { restored = true; return null; },
+    read_document: () => profile('Mine', restored ? 'Old' : 'Ana'),
+  }, 'Ana', 'Mine');
+  await user.type(field('First name'), 'x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await waitFor(() => expect(field('First name').value).toBe('Old'));
+  await act(async () => { await win.handler!({ preventDefault() {} }); });
+  const cmds = calls.map((c) => c.cmd);
+  expect(cmds.lastIndexOf('save_profile_facts')).toBeLessThan(cmds.indexOf('restore_snapshot'));
+});
+
+it('the Undo notice restores a removed field, closes on the next edit and when the item changes', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const remove = () => user.click(screen.getByRole('button', { name: 'Remove field Age' }));
+  await remove();
+  await user.keyboard('{Control>}z{/Control}');
+  expect(field('Age')).toBeTruthy();
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+  await remove();
+  await user.click(prose());
+  await user.keyboard('x');
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Remove field Occupation' }));
+  expect(screen.getByText(t('profile.fieldRemoved'))).toBeTruthy();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+});
+
+it('a new character starts in First name', async () => {
+  const { user } = await setup({
+    read_document: () => profile('Untitled character'),
+    create_profile: () => 'd1',
+  }, { firstDocument: null });
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  await user.click(screen.getByRole('menuitem', { name: 'Character' }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.queryByRole('textbox', { name: 'First name' })));
 });
