@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor as TiptapEditor } from '@tiptap/core';
+import { Selection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { saveDocument, type DocumentView } from '../app/core';
+import { itemLook } from '../components/itemLook';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
+import TitleField, { type TitleHandle } from './TitleField';
 import { countWords } from './words';
 
-export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
+export type EditorHandle = { flush(): Promise<boolean>; commitTitle(): void; focus(): void; dirty(): boolean; lock(locked: boolean): void };
 
 type Props = {
   project: string;
@@ -19,12 +22,16 @@ type Props = {
   onEdited: () => void;
   onWords: (n: number) => void; // debounced, at most every 500 ms
   onReady?: (e: TiptapEditor) => void;
+  onRename: (title: string) => Promise<void>;
+  focusTitle?: boolean; // a note or profile just made
 };
 
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle }, ref) {
+  const titleRef = useRef<TitleHandle>(null);
+  const [locked, setLocked] = useState(false);
   const saver = useRef<Autosaver | null>(null);
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
@@ -72,14 +79,25 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
 
   useImperativeHandle(ref, () => ({
     flush: async () => (await saver.current?.flush()) ?? true,
+    commitTitle: () => titleRef.current?.commit(),
     focus: () => { editor?.commands.focus(); },
     dirty: () => saver.current?.dirty ?? false,
-    lock: (locked) => { editor?.setEditable(!locked); },
+    lock: (on) => { setLocked(on); editor?.setEditable(!on); },
   }), [editor]);
+
+  const toBody = () => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)));
+    editor.view.focus(); // now: commands.focus() waits a frame
+  };
+  const { Icon, word } = itemLook(doc.itemType, doc.profileKind);
 
   return (
     <article className="sheet">
-      <h1>{doc.title}</h1>
+      {word && <p className="kind-line"><Icon />{word}</p>}
+      <h1>
+        <TitleField ref={titleRef} title={doc.title} onCommit={onRename} onEnter={toBody} focusOnMount={focusTitle} readOnly={locked} />
+      </h1>
       <EditorContent editor={editor} className="editor-body" />
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
     </article>

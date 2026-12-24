@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: MPL-2.0
 import {
-  Books, Camera, ClockCounterClockwise, Cloud, FileText, Folder, Info, ListBullets, ListChecks, ListNumbers, Lock, Plus,
-  SidebarSimple, TextB, TextHTwo, TextItalic, TextStrikethrough, TextUnderline, Trash, WarningCircle, X,
+  Books, Camera, CaretDown, Cube, ClockCounterClockwise, Cloud, FileText, Folder, Info, ListBullets, ListChecks, ListNumbers, Lock, MapPin, Note, Plus,
+  SidebarSimple, TextB, TextHTwo, TextItalic, TextStrikethrough, TextUnderline, Trash, User, WarningCircle, X,
   type Icon,
 } from '@phosphor-icons/react';
 
 type P = { size?: number; color?: string };
 
-const make = (Glyph: Icon, defaultColor = 'currentColor') =>
-  ({ size = 18, color = defaultColor }: P) => <Glyph size={size} color={color} weight="light" aria-hidden="true" />;
+const make = (Glyph: Icon, defaultColor = 'currentColor', name?: string) =>
+  ({ size = 18, color = defaultColor }: P) => <Glyph size={size} color={color} weight="light" aria-hidden="true" data-icon={name} />;
 
 export const FolderIcon = make(Folder, 'var(--teal)');
-export const DocumentIcon = make(FileText, 'var(--muted)');
+export const DocumentIcon = make(FileText, 'var(--muted)', 'file-text');
+export const NoteIcon = make(Note, 'var(--muted)', 'note');
+export const UserIcon = make(User, 'var(--muted)', 'user');
+export const MapPinIcon = make(MapPin, 'var(--muted)', 'map-pin');
+export const CubeIcon = make(Cube, 'var(--muted)', 'cube');
+export const CaretDownIcon = make(CaretDown);
 export const LockIcon = make(Lock, 'var(--muted)');
 export const TrashIcon = make(Trash);
 export const PlusIcon = make(Plus);

@@ -2,7 +2,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  closeProject, createDocument, createFolder, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
+  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
   renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type SnapshotRow, type TreeNode,
 } from '../app/core';
@@ -17,10 +17,13 @@ import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
 import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
-import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import ContextMenu from '../components/ContextMenu';
+import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import { itemLook } from '../components/itemLook';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
+import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
 
 const STATUS: Record<SaveState, 'editor.saved' | 'editor.saving' | 'editor.unsaved'> = {
@@ -38,6 +41,8 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
   }
   return null;
 }
+
+const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
 const NARROW = '(max-width: 720px)';
 // True in a narrow window; false where matchMedia is missing (tests, old webviews).
@@ -69,6 +74,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const busyRef = useRef(false);
   const editorRef = useRef<EditorHandle>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null); // its own: a click that follows the blur must not clear it
+  const renaming = useRef<Promise<void> | null>(null); // a title rename still on its way
+  const titleFocus = useRef<string | null>(null); // the new item whose title takes the cursor, once
+  const [kindMenu, setKindMenu] = useState(false);
+  const profileRef = useRef<HTMLButtonElement>(null);
+  const closeKindMenu = useCallback(() => { setKindMenu(false); profileRef.current?.focus(); }, []);
   const [naming, setNaming] = useState(false);
   const [listing, setListing] = useState<SnapshotRow[] | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -156,7 +167,33 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   // False when the pending save failed: the open document stays so its text is never lost.
   // Every path that unmounts the editor goes through this, as late as possible.
-  const leaveDocument = async () => (await editorRef.current?.flush()) ?? true;
+  // The snapshot timer passes false: it must not commit a half-typed title.
+  const leaveDocument = async (commitTitle = true) => {
+    if (commitTitle) editorRef.current?.commitTitle();
+    await renaming.current;
+    return (await editorRef.current?.flush()) ?? true;
+  };
+
+  // Outside `act`, which drops calls while busy: the blur that commits a title is often followed by a click that must land.
+  const renameItem = (id: string, title: string) => {
+    const job = (async () => {
+      try {
+        await renameNode(pid, id, title);
+      } catch (e) {
+        setRenameError(friendlyMessage(e));
+        throw e;
+      }
+      setRenameError(null);
+      setDoc((d) => (d && live.current.openId === id ? { ...d, title } : d));
+      try {
+        setTree(await projectTree(pid));
+      } catch (e) {
+        setError(friendlyMessage(e));
+      }
+    })();
+    renaming.current = job.catch(() => {});
+    return job;
+  };
 
   // One clock per open document. The saved document stays safe if a snapshot fails, so errors only show.
   useEffect(() => {
@@ -164,7 +201,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const clock: SnapshotClock = new SnapshotClock({
       onDue: () => void (async () => {
         try {
-          if (!(await leaveDocument())) return; // the save warning is already showing
+          if (!(await leaveDocument(false))) return; // the save warning is already showing
           await takeSnapshot(pid, openId, { kind: 'timer' });
           clock.snapshotTaken();
         } catch (e) {
@@ -195,7 +232,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, focusTitle = false) => {
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
@@ -207,6 +244,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSaveState('saved');
     setInfo(null);
     backSnapshotFailed.current = false;
+    titleFocus.current = focusTitle ? id : null;
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
@@ -245,6 +283,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setSelectedId(id);
       setRenamingId(id);
     });
+    const createItem = (kind: NewKind) => () => act(async () => {
+      const folder = targetFolder(live.current.tree, live.current.selectedId, kind);
+      if (!folder || !(await leaveDocument())) return; // first, so nothing is made that could not then be opened
+      const title = t(`untitled.${kind}`);
+      const id = kind === 'note' ? await createNote(pid, folder, title) : await createProfile(pid, folder, title, kind);
+      await refresh();
+      setSelectedId(id);
+      setDrawer(false);
+      await open(id, true);
+    });
     const move = (by: number) => withSel(async (f) => {
       await reorderNode(pid, f.node.id, f.index + by);
       await refresh();
@@ -264,6 +312,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
         run: () => {
           refocus.current = !!document.activeElement?.closest('.editor-body'); // never steal focus
+          editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
       }),
@@ -277,6 +326,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }),
       registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
       registerCommand({ id: 'project.newFolder', label: 'command.newFolder', run: create('folder') }),
+      registerCommand({ id: 'project.newNote', label: 'command.newNote', run: createItem('note') }),
+      registerCommand({ id: 'project.newCharacter', label: 'command.newCharacter', run: createItem('character') }),
+      registerCommand({ id: 'project.newPlace', label: 'command.newPlace', run: createItem('place') }),
+      registerCommand({ id: 'project.newItem', label: 'command.newItem', run: createItem('item') }),
       registerCommand({
         id: 'project.rename', label: 'command.rename', enabled: can((f) => f.node.kind !== 'missing'),
         run: () => setRenamingId(live.current.selectedId),
@@ -298,7 +351,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'project.showTrash', label: 'library.trash',
         // The pane stays empty until the refresh on return re-reads the document, so a stale editor never exists.
-        run: () => act(async () => { if (await leaveDocument()) { setDoc(null); setView('trash'); } }),
+        run: () => act(async () => { if (await leaveDocument()) { titleFocus.current = null; setDoc(null); setView('trash'); } }),
       }),
       registerCommand({
         id: 'nav.library', label: 'project.back',
@@ -325,7 +378,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       offs.forEach((off) => off());
       offSink();
     };
-  }, [view, pid, act, refresh, onBack, closeSnapshot]);
+  }, [view, pid, act, refresh, onBack, closeSnapshot, open]);
 
   // One handler for the life of the screen; it reaches the editor and clock through refs.
   useEffect(() => {
@@ -393,6 +446,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }
       // If this read fails the editor stays locked: it still holds the pre-restore text. Reopening reloads it.
       const next = await readDocument(pid, id);
+      titleFocus.current = null;
       setDoc(next);
       setRev((r) => r + 1);
       clockRef.current?.snapshotTaken();
@@ -458,6 +512,24 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         </div>
         <div className="project-add">
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newDocument')}><PlusIcon />{t('project.newDocument')}</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => run('project.newNote')}><PlusIcon />{t('project.newNote')}</button>
+          <div className="add-profile">
+            <button
+              type="button" ref={profileRef} className="btn" disabled={busy} aria-haspopup="menu" aria-expanded={kindMenu}
+              onMouseDown={(e) => { if (kindMenu) e.stopPropagation(); }} // or the menu closes and this click reopens it
+              onClick={() => setKindMenu((v) => !v)}
+            ><PlusIcon />{t('project.newProfile')}<CaretDownIcon size={14} /></button>
+            {kindMenu && (
+              <ContextMenu
+                onClose={closeKindMenu}
+                initial={PROFILE_KINDS.indexOf(preselectedKind(tree, selectedId))}
+                items={PROFILE_KINDS.map((k) => {
+                  const { Icon, word } = itemLook('profile', k);
+                  return { label: word, icon: <Icon />, onSelect: () => run(`project.new${k[0].toUpperCase()}${k.slice(1)}`) };
+                })}
+              />
+            )}
+          </div>
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newFolder')}><PlusIcon />{t('project.newFolder')}</button>
         </div>
         <div className="project-tree">
@@ -506,6 +578,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
+        {renameError && <ErrorBanner message={renameError} onDismiss={() => setRenameError(null)} />}
         {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
           {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped
@@ -516,6 +589,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           )}
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
+              onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
               onReady={focusFirst.current ? (ed) => {
                 focusFirst.current = false;

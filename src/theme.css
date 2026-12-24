@@ -270,8 +270,12 @@ input {
 @keyframes drawer-in { from { transform: translateX(-100%); } }
 .slim-bar > .btn-icon:first-child { margin-left: -8px; }
 .project-name { font-family: var(--font-doc); font-weight: 600; font-size: 17px; background: none; border: none; padding: 0; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-add { display: flex; gap: 8px; padding: 8px 16px 12px; }
-.project-add .btn { flex: 1; padding: 0 8px; }
+.project-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 16px 12px; }
+.project-add .btn { justify-content: flex-start; width: 100%; padding: 0 8px; font-size: 13px; }
+.project-add .btn[aria-expanded="true"] { background: var(--teal-tint); border-color: var(--teal); }
+.add-profile { position: relative; }
+.add-profile .btn svg:last-child { margin-left: auto; }
+.add-profile .menu { left: 0; right: auto; top: calc(100% + 4px); }
 .project-tree { flex: 1; overflow: auto; padding: 0 8px; }
 .tree { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tree-wrap { position: relative; }
@@ -292,6 +296,10 @@ input {
 .project-scroll { flex: 1; padding: 24px 24px 48px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
 .project-scroll article { position: relative; box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: var(--shadow-soft); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
 .project-scroll h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 28px; }
+/* The sheet's title: an input that looks like the heading around it. */
+.title-field { display: block; width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 0; border: none; border-radius: 3px; background: transparent; font: inherit; color: inherit; text-overflow: ellipsis; caret-color: var(--teal); }
+@media (pointer: coarse) { .title-field { min-height: 44px; } }
+.kind-line { margin: 0 0 -8px; display: flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-size: 13px; color: var(--muted); }
 .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .doc-text { margin: 0; font-family: var(--font-doc); font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
 .banner-info, .banner-error { margin: 12px 24px 0; padding: 12px 16px; border-radius: 3px; font-size: 14px; line-height: 1.5; display: flex; align-items: flex-start; gap: 12px; }
@@ -348,7 +356,7 @@ input {
 .mode-group { display: inline-flex; gap: 4px; }
 .mode-group button { min-width: 72px; padding: 0 12px; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
 .mode-group button[aria-pressed="true"] { background: var(--teal-tint); color: var(--ink); font-weight: 600; }
-.project-write .project-scroll h1 { display: none; } /* the title is in the slim bar */
+.project-write .project-scroll h1, .project-write .kind-line { display: none; } /* the title is in the slim bar */
 /* Write: the sheet's shadow and edge fade to the desk colour. */
 .project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 

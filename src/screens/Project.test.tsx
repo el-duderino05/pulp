@@ -26,6 +26,8 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 // writeTenMinutes swaps these; restoring them here too means a failing or copied test can never leak them.
+const notTitle = { name: (n: string) => n !== 'Title' }; // the sheet's title is a textbox too
+const bodyBox = () => screen.getByRole('textbox', notTitle);
 const realAsyncWrapper = getConfig().asyncWrapper;
 afterEach(() => { vi.useRealTimers(); configure({ asyncWrapper: realAsyncWrapper }); cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
 
@@ -59,7 +61,7 @@ it('opens on first document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(within(screen.getByRole('textbox')).getByText('Body of d1')).toBeTruthy();
+  expect(within(bodyBox()).getByText('Body of d1')).toBeTruthy();
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
 
@@ -363,7 +365,7 @@ it('restore flushes first and the old text is not saved over it', async () => {
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await act(async () => { await runCommand('snapshot.list'); });
   await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
@@ -375,7 +377,7 @@ it('restore flushes first and the old text is not saved over it', async () => {
   expect(order[at + 1]).toBe('read_document');
   expect(order.slice(at + 1)).not.toContain('save_document');
   expect(sent(calls, 'restore_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', snapshot: 's1' });
-  expect(screen.getByRole('textbox').textContent).toBe('Restored text');
+  expect(bodyBox().textContent).toBe('Restored text');
 });
 
 it('close snapshot on switch only after edits', async () => {
@@ -386,7 +388,7 @@ it('close snapshot on switch only after edits', async () => {
   await user.click(item('Chapter 2'));
   await screen.findByRole('heading', { name: 'Title d2' });
   expect(sent(calls, 'take_snapshot')).toEqual([]);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 1'));
   await screen.findByRole('heading', { name: 'Title d1' });
@@ -401,7 +403,7 @@ it('close snapshot on Back is taken after the save and before the project closes
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -415,13 +417,13 @@ it('Back: a failed close snapshot stays on the project with the error and an edi
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
   expect(onBack).not.toHaveBeenCalled();
   expect(sent(calls, 'close_project')).toEqual([]);
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  expect(bodyBox().getAttribute('contenteditable')).toBe('true');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
   expect(sent(calls, 'take_snapshot')).toHaveLength(1);
@@ -431,7 +433,7 @@ it('a failed close snapshot on a document switch shows the error and still switc
   mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 2'));
   expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
@@ -449,12 +451,12 @@ it('restore: if the re-read fails the stale editor stays locked, nothing is save
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await act(async () => { await runCommand('snapshot.list'); });
   await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
   expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('false');
+  expect(bodyBox().getAttribute('contenteditable')).toBe('false');
   await user.keyboard('y');
   await new Promise((r) => setTimeout(r, 50));
   const order = calls.map((c) => c.cmd);
@@ -462,8 +464,8 @@ it('restore: if the re-read fails the stale editor stays locked, nothing is save
   recovered = true;
   await user.click(item('Chapter 2'));
   await user.click(item('Chapter 1'));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('Restored text'));
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  await waitFor(() => expect(bodyBox().textContent).toBe('Restored text'));
+  expect(bodyBox().getAttribute('contenteditable')).toBe('true');
 });
 
 const ctrlE = () => act(() => { handleShortcut({ key: 'e', ctrlKey: true } as KeyboardEvent); });
@@ -519,40 +521,40 @@ it('Ctrl+E switches mode and keeps the cursor and text', async () => {
   mock();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await user.click(box);
   await user.keyboard('abc');
   const sel = () => window.getSelection();
   const before = { text: box.textContent, anchor: sel()?.anchorOffset, node: sel()?.anchorNode };
   ctrlE();
-  expect(screen.getByRole('textbox')).toBe(box);
+  expect(bodyBox()).toBe(box);
   expect(box.textContent).toBe(before.text);
   expect(sel()?.anchorNode).toBe(before.node);
   expect(sel()?.anchorOffset).toBe(before.anchor);
   expect(document.activeElement).toBe(box); // focus stays where it was
   ctrlE();
-  expect(screen.getByRole('textbox')).toBe(box);
+  expect(bodyBox()).toBe(box);
   expect(box.textContent).toBe(before.text);
 });
 
 it("Ctrl+E doesn't pull focus into the editor when it wasn't there", async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   item('Chapter 1').focus();
   ctrlE();
-  expect(document.activeElement).not.toBe(screen.getByRole('textbox'));
+  expect(document.activeElement).not.toBe(bodyBox());
 });
 
 it('the mode goes back to Revise when a project opens again', async () => {
   mock();
   const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   ctrlE();
   expect(screen.queryByRole('tree')).toBeNull();
   unmount();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   expect(screen.getByRole('tree')).toBeTruthy();
 });
 
@@ -560,7 +562,7 @@ it('the word count follows the text after a pause', async () => {
   mock();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('Hi there all ');
   await waitFor(() => expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 6 })));
 });
@@ -569,7 +571,7 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
   let fails = 1;
   const calls = mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   // Testing Library's async wrapper waits on a real timer, which fake timers would freeze.
   const { asyncWrapper } = getConfig();
   configure({ asyncWrapper: (cb) => cb() });
@@ -598,14 +600,14 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
 it('new project focuses the editor', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 });
 
 it('reopening an existing project puts the cursor in its document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 });
 
@@ -613,7 +615,7 @@ it('opening a project does not steal focus from something already focused', asyn
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   screen.getByRole('button', { name: t('project.back') }).focus(); // the user got there first
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await act(async () => {});
   expect(box.contains(document.activeElement)).toBe(false);
 });
@@ -622,12 +624,12 @@ it('switch with a failing save keeps the editor', async () => {
   const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 2'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
   expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(screen.getByRole('textbox').textContent).toContain('x');
+  expect(bodyBox().textContent).toContain('x');
   expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
@@ -637,7 +639,7 @@ it('back flushes, snapshots, then closes', async () => {
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -657,7 +659,7 @@ it('close with a failing save is blocked once', async () => {
   const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   expect((await closeWindow())).toHaveBeenCalled();
   expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
@@ -673,7 +675,7 @@ it('close after a good save destroys the window after the snapshot', async () =>
   win.destroy.mockImplementation(async () => { order.push('destroy'); });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   expect(await closeWindow()).toHaveBeenCalled();
   expect(order).toEqual(['snapshot', 'destroy']);
@@ -686,7 +688,7 @@ it('close still quits when the close snapshot fails', async () => {
   mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await closeWindow();
   expect(win.destroy).toHaveBeenCalledTimes(1);
@@ -697,7 +699,7 @@ it('a good save after a blocked close re-arms the warning', async () => {
   mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await closeWindow(); // blocked: the save failed
   expect(win.destroy).not.toHaveBeenCalled();
@@ -727,13 +729,13 @@ it('coming back from the Trash shows the saved text, and the next save keeps it'
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('XYZ');
   await act(async () => { await runCommand('project.showTrash'); });
   expect(disk).toContain('XYZ');
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('XYZ'));
-  await user.click(screen.getByRole('textbox'));
+  await waitFor(() => expect(bodyBox().textContent).toContain('XYZ'));
+  await user.click(bodyBox());
   await user.keyboard('Q');
   await act(async () => { await runCommand('project.showTrash'); }); // flushes the save
   const last = sent(calls, 'save_document').slice(-1)[0].args.body as string;
@@ -751,14 +753,14 @@ it('when the document cannot be read again after the Trash, a button shows it ag
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   await act(async () => { await runCommand('project.showTrash'); });
   failNext = true;
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   await user.click(await screen.findByRole('button', { name: t('project.showAgain') }));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('Hello'));
+  await waitFor(() => expect(bodyBox().textContent).toContain('Hello'));
   expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
 });
 
@@ -767,7 +769,7 @@ it('a document that is gone after the Trash leaves an empty pane with nothing to
   mock({}, () => tree);
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   await act(async () => { await runCommand('project.showTrash'); });
   tree = [{ ...baseTree()[0], children: baseTree()[0].children.filter((c) => c.id !== 'd1') }, baseTree()[1]];
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
@@ -780,7 +782,7 @@ it('two close requests during one failing save are blocked; a later one quits', 
   mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await waitFor(() => expect(win.handler).not.toBeNull());
   const preventDefault = vi.fn();
@@ -799,7 +801,7 @@ async function writeTenMinutes(calls: { cmd: string; args: any }[]) {
   const { asyncWrapper } = getConfig();
   try {
     render(<Project opened={opened()} onBack={vi.fn()} />);
-    const box = await screen.findByRole('textbox');
+    const box = await screen.findByRole('textbox', notTitle);
     configure({ asyncWrapper: (cb) => cb() });
     const user = userEvent.setup({ delay: null });
     await user.click(box);
@@ -1089,4 +1091,156 @@ it('entering Write closes the drawer', async () => {
     ctrlE();
     expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
   } finally { vi.unstubAllGlobals(); }
+});
+
+// --- Notes and profiles (M1b Task 6) ---
+const roleTree = (): TreeNode[] => [
+  { id: 'f1', title: 'Manuscript', kind: 'folder', role: 'manuscript', children: [doc('d1', 'Chapter 1'), doc('d2', 'Chapter 2')] },
+  { id: 'fc', title: 'Characters', kind: 'folder', role: 'characters', children: [] },
+  { id: 'fn', title: 'Notes', kind: 'folder', role: 'notes', children: [] },
+];
+const titleField = () => screen.getByRole('textbox', { name: t('editor.title') }) as HTMLInputElement;
+
+// A core that keeps what it is told, so a new or renamed item reads back as it would on disk.
+async function setup(over: Record<string, (args: any) => unknown> = {}, start: Partial<OpenedProject> = {}) {
+  const tree = roleTree();
+  const items: Record<string, { title: string; itemType: string; profileKind?: string }> =
+    { d1: { title: 'Chapter 1', itemType: 'document' }, d2: { title: 'Chapter 2', itemType: 'document' } };
+  const add = (args: any, itemType: 'note' | 'profile') => {
+    const id = `n${Object.keys(items).length}`;
+    items[id] = { title: args.title, itemType, profileKind: args.profileKind };
+    tree.find((f) => f.id === args.folder)!.children.push({ id, title: args.title, kind: 'document', children: [], itemType, profileKind: args.profileKind });
+    return id;
+  };
+  const calls = mock({
+    create_note: (a) => add(a, 'note'),
+    create_profile: (a) => add(a, 'profile'),
+    read_document: (a) => ({ ...items[a.id], body: `Body of ${a.id}` }),
+    rename_node: (a) => {
+      items[a.id].title = a.title;
+      for (const f of tree) for (const n of f.children) if (n.id === a.id) n.title = a.title;
+      return null;
+    },
+    ...over,
+  }, () => structuredClone(tree));
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: structuredClone(tree), ...start })} onBack={vi.fn()} />);
+  if (start.firstDocument !== null) await screen.findByRole('heading', { name: 'Chapter 1' });
+  return { calls, user };
+}
+
+it("+ Profile opens the kind menu with Character focused inside Characters; Enter makes and opens one", async () => {
+  const { calls, user } = await setup();
+  await user.click(item('Characters'));
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Character', 'Place', 'Item']);
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Character' }));
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(document.activeElement).toBe(titleField()));
+  expect(sent(calls, 'create_profile')[0].args).toEqual({ project: 'p1', folder: 'fc', title: 'Untitled character', profileKind: 'character' });
+  expect(sent(calls, 'read_document').slice(-1)[0].args.id).toBe('n2');
+  expect(item('Untitled character').getAttribute('aria-selected')).toBe('true');
+  expect(document.querySelector('.kind-line')!.textContent).toBe('Character');
+});
+
+it('Escape closes the menu and focus returns to the Profile button; a second click closes it too', async () => {
+  const { user } = await setup();
+  const button = screen.getByRole('button', { name: t('project.newProfile') });
+  await user.click(button);
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Place' }));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(button);
+  await user.click(button);
+  await user.click(button);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('+ Note sends create_note to the notes folder and focuses the title with its text selected', async () => {
+  const { calls, user } = await setup({}, { firstDocument: null });
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await waitFor(() => expect(document.activeElement).toBe(titleField()));
+  expect(sent(calls, 'create_note')[0].args).toEqual({ project: 'p1', folder: 'fn', title: 'Untitled note' });
+  expect([titleField().selectionStart, titleField().selectionEnd]).toEqual([0, 'Untitled note'.length]);
+});
+
+it('title field: Enter commits rename_node and moves to the body; a blank title sends nothing', async () => {
+  const { calls, user } = await setup();
+  await user.clear(titleField());
+  await user.keyboard('{Enter}');
+  expect(titleField().value).toBe('Chapter 1');
+  expect(sent(calls, 'rename_node')).toHaveLength(0);
+  await user.clear(titleField());
+  await user.type(titleField(), 'The Pier{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'The Pier' }));
+  await waitFor(() => expect(item('The Pier')).toBeTruthy());
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'The Pier' }]);
+});
+
+it('an uncommitted title goes to the item it belongs to when another item is opened', async () => {
+  const { calls, user } = await setup();
+  await user.clear(titleField());
+  await user.type(titleField(), 'First');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'First' }]);
+});
+
+it('a dirty title and + Note both happen', async () => {
+  const { calls, user } = await setup();
+  await user.type(titleField(), ' bis');
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'rename_node')[0].args.id).toBe('d1');
+  expect(sent(calls, 'create_note')).toHaveLength(1);
+});
+
+it('a failed title rename shows the error, restores the title and does not lose the switch', async () => {
+  const { user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(titleField().value).toBe('Chapter 1'));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await user.type(titleField(), ' ter');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('unsaved body text survives a title rename and is saved', async () => {
+  const { calls, user } = await setup();
+  await user.type(bodyBox(), 'XYZ');
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(item('Chapter 1 bis')).toBeTruthy());
+  expect(bodyBox().textContent).toContain('XYZ');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'save_document')[0].args.body).toContain('XYZ');
+});
+
+it('closing the window commits the title first', async () => {
+  const { calls, user } = await setup();
+  await user.type(titleField(), ' bis');
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(sent(calls, 'rename_node')).toHaveLength(1);
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('renaming in the tree updates the sheet title', async () => {
+  const { user } = await setup();
+  item('Chapter 1').focus();
+  await user.keyboard('{F2}Harbour{Enter}');
+  await waitFor(() => expect(titleField().value).toBe('Harbour'));
+});
+
+it('folder context menu offers New note, New character, New place, New item', async () => {
+  const { calls, user } = await setup();
+  await user.pointer({ keys: '[MouseRight]', target: item('Characters') });
+  expect(screen.getAllByRole('menuitem').map((m) => m.textContent).slice(0, 5))
+    .toEqual(['Rename', 'New note', 'New character', 'New place', 'New item']);
+  await user.click(screen.getByRole('menuitem', { name: 'New item' }));
+  await screen.findByRole('heading', { name: 'Untitled item' });
+  expect(sent(calls, 'create_profile')[0].args).toEqual({ project: 'p1', folder: 'fc', title: 'Untitled item', profileKind: 'item' });
+  await user.pointer({ keys: '[MouseRight]', target: item('Chapter 1') });
+  expect(screen.queryByRole('menuitem', { name: 'New note' })).toBeNull();
 });
