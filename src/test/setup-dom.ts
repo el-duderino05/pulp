@@ -8,4 +8,5 @@ if (typeof window !== 'undefined') {
   Range.prototype.getBoundingClientRect = emptyRect;
   Element.prototype.getBoundingClientRect = emptyRect;
   document.elementFromPoint = () => null;
+  Selection.prototype.modify = () => {};
 }

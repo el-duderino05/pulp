@@ -53,6 +53,23 @@ describe('the floating formatting bar', () => {
     expect(screen.queryByRole('toolbar')).toBeNull();
   });
 
+  it('stays out of the way while the mouse is selecting, so a drag upward cannot run into it', async () => {
+    const { editor } = await mount('note');
+    select(editor);
+    act(() => { fireEvent.mouseDown(editor.view.dom); });
+    select(editor, 1, 6);
+    expect(screen.queryByRole('toolbar')).toBeNull();
+    act(() => { fireEvent.mouseUp(editor.view.dom); });
+    expect(screen.getByRole('toolbar')).toBeDefined();
+    act(() => { fireEvent.mouseDown(editor.view.dom); });
+    act(() => { fireEvent.dragEnd(editor.view.dom); }); // dragging the selected text ends with no mouseup
+    select(editor); // jsdom presses have no coordinates, so put the selection back
+    expect(screen.getByRole('toolbar')).toBeDefined();
+    act(() => { fireEvent.mouseDown(editor.view.dom, { button: 2 }); }); // the context menu swallows its mouseup
+    select(editor);
+    expect(screen.getByRole('toolbar')).toBeDefined();
+  });
+
   it('hidden when the editor loses focus, and while it is locked', async () => {
     const { editor } = await mount('note');
     select(editor);

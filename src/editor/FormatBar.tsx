@@ -50,10 +50,12 @@ export default function FormatBar({ editor, itemType }: { editor: Editor; itemTy
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const bar = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0); // the one button in the tab order
+  const selecting = useRef(false); // the mouse is down in the text: a bar under the pointer would cut a drag short
 
   const { selection, doc } = editor.state;
   const show =
     editor.isEditable &&
+    !selecting.current &&
     !(selection instanceof NodeSelection) &&
     doc.textBetween(selection.from, selection.to) !== '' &&
     (editor.view.hasFocus() || !!bar.current?.contains(document.activeElement));
@@ -73,11 +75,19 @@ export default function FormatBar({ editor, itemType }: { editor: Editor; itemTy
       first.focus();
     };
     dom.addEventListener('keydown', toBar);
+    const down = (e: MouseEvent) => { if (e.button === 0) { selecting.current = true; redraw(); } };
+    const up = () => { if (selecting.current) { selecting.current = false; redraw(); } };
+    dom.addEventListener('mousedown', down);
+    window.addEventListener('mouseup', up);
+    window.addEventListener('dragend', up);
     return () => {
       events.forEach((name) => editor.off(name, redraw));
       window.removeEventListener('resize', redraw);
       window.removeEventListener('scroll', redraw, true);
       dom.removeEventListener('keydown', toBar);
+      dom.removeEventListener('mousedown', down);
+      window.removeEventListener('mouseup', up);
+      window.removeEventListener('dragend', up);
     };
   }, [editor]);
 
