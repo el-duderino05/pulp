@@ -56,7 +56,8 @@ Select some text and a small bar appears with the formatting you can use there. 
 
 ### Known limits
 
-These two only come up if you change a profile's file in another app.
+These only come up if you change a file in another app.
 
-- **Details you can only read.** Sometimes Pulp can't safely edit the details because of how the other app wrote them. They then appear as plain text you can't click into, with a line above saying why, and some may not appear at all. Nothing is lost: they stay in the file as they were. You can still edit the title and the sections.
-- **Sections that won't move.** Some text from other apps appears in a box with a dashed edge and the message "Pulp can't edit this part yet". A few of these boxes would swallow whatever comes after them: the next sections would turn into part of the box, and you couldn't edit them in Pulp. When a change would cause that, Pulp doesn't make it. **Move up** or **Move down** is greyed out (rest the mouse on it to see why), **Add section** shows a message instead, and Alt+↑ or Alt+↓ does nothing.
+- **Details you can only read.** Sometimes Pulp can't safely edit the details because of how the other app wrote them, for example when one runs over several lines. They then appear as plain text you can't click into, with a line above saying why, and some may not appear at all. You can still edit the title and the sections.
+- **Details written a little differently.** Pulp keeps the details at the top of the file, but saving may write them a little differently, even when you only edit the text. Notes after a # sign are removed, and numbers without quotation marks can change (1.10 becomes 1.1). Put quotation marks around a number to keep it exactly.
+- **Sections that won't move.** Some text from other apps appears in a box with a dashed edge and the message "Pulp can't edit this part yet". A few of these boxes would swallow whatever comes after them: the next sections would turn into part of the box, and you couldn't edit them in Pulp. Pulp won't move or add a section if that would happen. **Move up** or **Move down** is greyed out (rest the mouse on it to see why), **Add section** shows a message instead, and Alt+↑ or Alt+↓ does nothing. Text you type after such a box is not lost, but it becomes part of the box when the file is opened again.
