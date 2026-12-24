@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor as TiptapEditor } from '@tiptap/core';
-import { Selection } from '@tiptap/pm/state';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { saveDocument, type DocumentView } from '../app/core';
 import { itemLook } from '../components/itemLook';
+import ContextMenu from '../components/ContextMenu';
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/Icons';
 import UndoNotice from '../components/UndoNotice';
 import { t } from '../i18n/en';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
@@ -14,6 +16,7 @@ import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
 import ProfileFacts, { type FactsHandle } from './ProfileFacts';
 import { nextTitle } from './profileTitle';
+import { ProfileSections, pruneEmptySections, sectionRanges } from './sections';
 import TitleField, { type TitleHandle } from './TitleField';
 import { countWords } from './words';
 
@@ -49,9 +52,14 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
   const factsRef = useRef<FactsHandle>(null);
-  const [removal, setRemoval] = useState<{ n: number; undo: () => void } | null>(null);
+  const [removal, setRemoval] = useState<{ n: number; message: string; undo: () => void } | null>(null);
   const removals = useRef(0);
   const sheet = useRef<HTMLElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const profile = doc.itemType === 'profile';
+  // The open section menu. `doc` is the text it was opened on: its index means nothing in any other.
+  const [menu, setMenu] = useState<{ index: number; top: number; right: number; doc: unknown } | null>(null);
+  const openMenu = useRef<(index: number, rect: DOMRect) => void>(() => {});
   const states = useRef<Record<Saver, { s: SaveState; e?: unknown }>>({ body: { s: 'saved' }, facts: { s: 'saved' } });
   const worst = (): Saver => (RANK[states.current.facts.s] > RANK[states.current.body.s] ? 'facts' : 'body');
   const report = (who: Saver, s: SaveState, e?: unknown) => {
@@ -66,7 +74,10 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   itemType.current = doc.itemType ?? 'document'; // read by the shortcuts, which are set up once
 
   const editor = useEditor({
-    extensions: pulpExtensions(() => itemType.current),
+    extensions: [
+      ...pulpExtensions(() => itemType.current),
+      ...(profile ? [ProfileSections.configure({ onSectionMenu: (i, rect) => openMenu.current(i, rect) })] : []),
+    ],
     content: parseBody(doc.body),
     enableInputRules: false,
     enablePasteRules: false,
@@ -75,6 +86,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     onUpdate: ({ editor: ed, transaction }) => {
       if (!transaction.docChanged) return;
       saver.current?.edited();
+      setMenu(null);
       edited();
       clearTimeout(wordTimer.current);
       wordTimer.current = setTimeout(() => cb.current.onWords(countWords(ed.getJSON() as never)), 500);
@@ -85,7 +97,10 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     if (!editor) return;
     const s = new Autosaver({
       save: (body) => saveDocument(project, id, body),
-      serialize: () => serializeBody(normalizeDoc(editor.getJSON() as never)),
+      serialize: () => {
+        const body = normalizeDoc(editor.getJSON() as never);
+        return serializeBody(profile ? pruneEmptySections(body) : body);
+      },
       onState: (st, e) => report('body', st, e),
     });
     saver.current = s;
@@ -113,7 +128,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     renameTitle: (title) => titleRef.current?.rename(title),
     focus: () => { editor?.commands.focus(); },
     dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
-    lock: (on) => { setLocked(on); editor?.setEditable(!on); },
+    lock: (on) => { setLocked(on); setMenu(null); editor?.setEditable(!on); },
     locked: () => !editor?.isEditable,
   }), [editor]);
 
@@ -121,6 +136,47 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     if (!editor) return;
     editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)));
     editor.view.focus(); // now: commands.focus() waits a frame
+  };
+  openMenu.current = (index, rect) => {
+    const box = wrap.current!.getBoundingClientRect();
+    setMenu({ index, top: rect.bottom - box.top, right: Math.max(0, box.right - rect.right), doc: editor!.state.doc });
+  };
+  const sectionButton = (i: number) => editor?.view.dom.querySelectorAll<HTMLElement>('.section-menu')[i];
+  const menuAnchor = useRef<HTMLDivElement>(null);
+  const menuIndex = useRef(0);
+  menuIndex.current = menu?.index ?? menuIndex.current;
+  // Stable: ContextMenu moves focus to its first item again whenever this changes.
+  const closeMenu = useCallback(() => {
+    // Escape, or a choice: focus goes back to the "…". A choice may then move it on.
+    if (menuAnchor.current?.contains(document.activeElement)) sectionButton(menuIndex.current)?.focus({ preventScroll: true });
+    setMenu(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
+  const menuItems = () => {
+    if (!editor || !menu) return [];
+    const i = menu.index;
+    const run = (action: () => void) => () => { if (editor.state.doc === menu.doc) action(); };
+    const move = (by: -1 | 1) => run(() => {
+      editor.commands.moveSection(i, by);
+      sectionButton(i + by)?.focus();
+    });
+    const rename = run(() => {
+      const { from } = sectionRanges(editor.state.doc)[i];
+      const end = from + editor.state.doc.nodeAt(from)!.nodeSize - 1;
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from + 1, end)).scrollIntoView());
+      editor.view.focus();
+    });
+    const remove = run(() => {
+      editor.commands.removeSection(i); // first: the edit it makes closes any notice
+      editor.view.focus(); // so Ctrl+Z is the editor's
+      setRemoval({ n: ++removals.current, message: t('profile.sectionRemoved'), undo: () => { editor.view.focus(); editor.commands.undo(); } });
+    });
+    return [
+      { label: t('profile.renameSection'), icon: <PencilIcon />, onSelect: rename },
+      { label: t('profile.sectionUp'), icon: <ArrowUpIcon />, hint: t('profile.sectionUpKey'), disabled: i === 0, onSelect: move(-1) },
+      { label: t('profile.sectionDown'), icon: <ArrowDownIcon />, hint: t('profile.sectionDownKey'), disabled: i === sectionRanges(editor.state.doc).length - 1, onSelect: move(1) },
+      { label: t('profile.removeSection'), icon: <TrashIcon />, onSelect: remove },
+    ];
   };
   const { Icon, word } = itemLook(doc.itemType, doc.profileKind);
   const facts = doc.itemType === 'profile' ? doc.facts : undefined;
@@ -138,13 +194,25 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
           ref={factsRef} project={project} id={id} kind={doc.profileKind} facts={facts} locked={locked} focusFirstName={nameFirst}
           onState={(st, e) => report('facts', st, e)} onEdited={edited}
           onNames={(before, after) => titleRef.current?.follow((current) => nextTitle(current, before, after, t('untitled.character')))}
-          onRemoved={(undo) => setRemoval({ n: ++removals.current, undo })}
+          onRemoved={(undo) => setRemoval({ n: ++removals.current, message: t('profile.fieldRemoved'), undo })}
         />
       )}
-      <EditorContent editor={editor} className="editor-body" />
+      <div ref={wrap} className={profile ? 'editor-wrap profile-body' : 'editor-wrap'}>
+        <EditorContent editor={editor} className="editor-body" />
+        {menu && (
+          <div ref={menuAnchor} className="section-anchor" style={{ top: menu.top, right: menu.right }}>
+            <ContextMenu items={menuItems()} onClose={closeMenu} />
+          </div>
+        )}
+      </div>
+      {profile && editor && (
+        <button type="button" className="back add-section" disabled={locked} onClick={() => { editor.commands.addSection(t('profile.newSection')); editor.view.focus(); }}>
+          <PlusIcon />{t('profile.addSection')}
+        </button>
+      )}
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
       {removal && !locked && createPortal(
-        <UndoNotice key={removal.n} message={t('profile.fieldRemoved')} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
+        <UndoNotice key={removal.n} message={removal.message} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
         sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet
       )}
     </article>

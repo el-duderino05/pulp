@@ -7,7 +7,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Project from '../screens/Project';
 import type { OpenedProject, TreeNode } from '../app/core';
 import { normalizeDoc, serializeBody } from '../markdown';
-import Editor from './Editor';
+import Editor, { type EditorHandle } from './Editor';
+import { pruneEmptySections } from './sections';
 
 // Project listens for window close; there is no window here.
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: async () => () => {}, destroy: async () => {} }) }));
@@ -203,4 +204,144 @@ it('the editor is read-only while the project closes, and editable again if clos
   fail();
   await waitFor(() => expect(box.getAttribute('contenteditable')).toBe('true'));
   await screen.findByRole('alert');
+});
+
+function mountProfile(body: string, itemType: 'profile' | 'note' = 'profile') {
+  const calls = mock();
+  let ed!: TiptapEditor;
+  const handle = { current: null as EditorHandle | null };
+  const doc = { title: 'Lisbon', body, itemType, profileKind: 'place' as const, facts: { names: { other: [] }, fields: [{ label: 'Location', value: '' }], editable: true } };
+  const view = render(<Editor ref={handle} project="p1" id="d1" doc={doc} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { ed = e; }} />);
+  const text = () => serializeBody(pruneEmptySections(normalizeDoc(ed.getJSON() as any)));
+  return { calls, ed: () => ed, handle, text, ...view };
+}
+const TWO = '## About\n\nx\n\n## History\n\ny\n';
+const menuButton = (title: string) => screen.findByRole('button', { name: `Section actions: ${title}` });
+const item = (name: string) => screen.getByRole('menuitem', { name }) as HTMLButtonElement;
+
+it('the section menu lists Rename, Move up (disabled for the first), Move down, Remove section', async () => {
+  const user = userEvent.setup();
+  mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.replace(/Alt\+./, ''))).toEqual(['Rename', 'Move up', 'Move down', 'Remove section']);
+  expect(item('Move up').disabled).toBe(true);
+  expect(item('Move down').disabled).toBe(false);
+});
+
+it('Escape closes the menu and returns focus to its button', async () => {
+  const user = userEvent.setup();
+  mountProfile(TWO);
+  (await menuButton('History')).focus();
+  await user.keyboard('{Enter}');
+  expect(document.activeElement).toBe(item('Rename'));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(await menuButton('History'));
+});
+
+it('Rename selects the heading text; Move keeps focus on the moved section', async () => {
+  const user = userEvent.setup();
+  const { ed, text } = mountProfile(TWO);
+  await user.click(await menuButton('History'));
+  await user.click(item('Rename'));
+  const { from, to } = ed().state.selection;
+  expect(ed().state.doc.textBetween(from, to)).toBe('History');
+  await user.click(await menuButton('History'));
+  await user.click(item('Move up'));
+  expect(text()).toBe('## History\n\ny\n\n## About\n\nx\n');
+  expect(document.activeElement).toBe(await menuButton('History'));
+});
+
+it('a menu left open closes when the document changes', async () => {
+  const user = userEvent.setup();
+  const { ed } = mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  act(() => { ed().commands.moveSection(1, -1); });
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('Remove section shows the notice; Undo restores; the notice closes on the next edit', async () => {
+  const user = userEvent.setup();
+  const { ed, text } = mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  await user.click(item('Remove section'));
+  expect(screen.getByRole('status').textContent).toContain('Section removed');
+  expect(text()).toBe('## History\n\ny\n');
+  await user.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(text()).toBe(TWO);
+  expect(screen.queryByRole('status')).toBeNull();
+  await user.click(await menuButton('About'));
+  await user.click(item('Remove section'));
+  act(() => { ed().commands.insertContentAt(ed().state.doc.content.size - 1, 'z'); });
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
+it('only the newest of the field and section notices shows, and undoes what it says', async () => {
+  const user = userEvent.setup();
+  const { text } = mountProfile(TWO);
+  await user.click(await screen.findByRole('button', { name: 'Remove field Location' }));
+  await user.click(await menuButton('About'));
+  await user.click(item('Remove section'));
+  expect(screen.getByRole('status').textContent).toContain('Section removed');
+  await user.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(text()).toBe(TWO);
+  expect(screen.queryByRole('button', { name: 'Remove field Location' })).toBeNull();
+});
+
+it('a field removed after a section takes over the notice', async () => {
+  const user = userEvent.setup();
+  const { text } = mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  await user.click(item('Remove section'));
+  await user.click(screen.getByRole('button', { name: 'Remove field Location' }));
+  expect(screen.getByRole('status').textContent).toContain('Field removed');
+  await user.click(screen.getByRole('button', { name: 'Undo' }));
+  expect(screen.getByRole('button', { name: 'Remove field Location' })).toBeTruthy();
+  expect(text()).toBe('## History\n\ny\n');
+});
+
+it('Add section appends "New section" with its text selected', async () => {
+  const user = userEvent.setup();
+  const { ed, text } = mountProfile(TWO);
+  await user.click(await screen.findByRole('button', { name: 'Add section' }));
+  expect(text()).toBe(`${TWO}\n## New section\n`);
+  const { from, to } = ed().state.selection;
+  expect(ed().state.doc.textBetween(from, to)).toBe('New section');
+});
+
+it('a profile with empty sections is not written by opening and leaving it', async () => {
+  const { calls, handle, unmount } = mountProfile('## About\n\n## History\n');
+  await screen.findAllByRole('button', { name: 'Empty' });
+  expect(handle.current!.dirty()).toBe(false);
+  await act(() => handle.current!.flush());
+  unmount();
+  expect(sent(calls, 'save_document')).toEqual([]);
+});
+
+it('the body is saved without the blank line left by Empty', async () => {
+  const user = userEvent.setup();
+  const { calls, handle } = mountProfile('## About\n\n## History\n');
+  await user.click((await screen.findAllByRole('button', { name: 'Empty' }))[0]);
+  await act(() => handle.current!.flush());
+  expect(sent(calls, 'save_document')[0].args.body).toBe('## About\n\n## History\n');
+});
+
+it('a locked profile has its section controls off', async () => {
+  const user = userEvent.setup();
+  const { handle } = mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  act(() => handle.current!.lock(true));
+  expect(screen.queryByRole('menu')).toBeNull();
+  await user.click(await menuButton('About'));
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect((screen.getByRole('button', { name: 'Add section' }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('notes get no section controls', async () => {
+  const { ed, text } = mountProfile(TWO, 'note');
+  await waitFor(() => expect(ed()).toBeTruthy());
+  expect(screen.queryByRole('button', { name: /Section actions|Add section|^Empty$/ })).toBeNull();
+  act(() => { ed().commands.setTextSelection(3); });
+  ed().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
+  expect(text()).toBe(TWO);
 });

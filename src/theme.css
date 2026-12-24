@@ -392,6 +392,22 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts-label { min-height: 24px; margin-top: 6px; border-bottom: none; font-size: 13px; }
 }
+/* A profile's sections. The "…" and "Empty" are decorations in the text. */
+.editor-wrap { position: relative; }
+.profile-body .editor-body h2 { margin: 28px 0 8px; font: 600 22px/1.25 var(--font-doc); padding-right: 40px; overflow-wrap: anywhere; }
+.section-tools { position: relative; height: 0; margin-top: 28px; }
+.profile-body .editor-body .section-tools + h2 { margin-top: 0; }
+.section-tools .section-menu { position: absolute; right: -8px; top: -4px; color: var(--muted); user-select: none; }
+.section-empty { display: flex; align-items: center; min-height: 36px; margin: -4px 0 0; padding: 0 8px 0 0; border: none; border-radius: 3px; background: none; font: italic 18px/1.6 var(--font-doc); color: var(--muted); cursor: pointer; user-select: none; }
+.section-anchor { position: absolute; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+.section-anchor .menu button { font: inherit; }
+.section-anchor .menu { top: 0; right: 0; width: max-content; }
+.section-anchor li:last-child { border-top: 1px solid var(--hairline); }
+.menu-hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.add-section { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; min-height: 36px; font-family: var(--font-ui); font-size: 14px; }
+.add-section:disabled { opacity: 0.5; cursor: default; }
+.project-write .section-menu, .project-write .section-empty, .project-write .add-section { display: none; }
+@media (pointer: coarse) { .section-empty, .add-section, .section-anchor .menu button { min-height: 44px; } .profile-body .editor-body h2 { padding-right: 48px; } }
 /* Write: the sheet's shadow and edge fade to the desk colour. */
 .project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 
