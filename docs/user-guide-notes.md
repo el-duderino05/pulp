@@ -20,7 +20,7 @@ Each kind has its own folder: notes and items go in **Notes**, characters in **C
 
 - To put a new one somewhere else, click that folder in the tree first.
 - If the item you have open is in a subfolder of the right folder, the new one joins it there. With a character open in *Characters > Villains*, the next character goes in *Villains* too.
-- Older projects may not have these folders. There, a new note or profile goes next to the item you have open.
+- Pulp finds these folders by their original names, and only at the top level of the project. If you rename one, move it into another folder or don't have it (older projects may not), a new item goes next to the one you have open instead. If the open item isn't in a folder, or nothing is open, it goes in the first folder in the tree.
 
 ### Fields
 
@@ -30,7 +30,9 @@ The top of a profile holds short details, such as Age or Occupation. Characters 
 - To change the order, drag a field by the dots on its left. Or put the cursor in the field and press **Alt+↑** or **Alt+↓**.
 - The ✕ removes a field. A notice with an **Undo** button appears for about 8 seconds, or until your next change. After that the field can't be brought back this way.
 
-The names of a character have a fixed order and can't be removed. Leave empty any you don't need.
+For characters, **First name**, **Surname** and **Full name** are always there, in that order. Leave empty any you don't need.
+
+**Other names** holds as many as you like, such as nicknames. Type one and press Enter to add it. Its ✕ removes it, and so does Backspace in the empty box, which takes off the last one. There is no Undo for this, so you would have to type the name again.
 
 ### Sections
 
@@ -54,5 +56,7 @@ Select some text and a small bar appears with the formatting you can use there. 
 
 ### Known limits
 
-- **Details Pulp can't edit.** If a profile was changed in another app, its details may be written in a way Pulp doesn't know. Pulp then shows the details it can read, but you can't change any of them, and a line above them says so. Some may not show at all. Nothing is thrown away: everything stays in the file as it was, and you can still edit the title and the sections.
-- **Sections that can't be moved or added.** A section written in another app can end with a code block or a hidden comment that was never closed. Pulp won't make a move that would lock the sections after it inside that block. **Move up** or **Move down** is then greyed out; rest the mouse on it to see why. **Add section** shows a message instead of adding one, and Alt+↑ or Alt+↓ does nothing.
+These two only come up if you change a profile's file in another app.
+
+- **Details you can only read.** Sometimes Pulp can't safely edit the details because of how the other app wrote them. They then appear as plain text you can't click into, with a line above saying why, and some may not appear at all. Nothing is lost: they stay in the file as they were. You can still edit the title and the sections.
+- **Sections that won't move.** Some text from other apps appears in a box with a dashed edge and the message "Pulp can't edit this part yet". A few of these boxes would swallow whatever comes after them: the next sections would turn into part of the box, and you couldn't edit them in Pulp. When a change would cause that, Pulp doesn't make it. **Move up** or **Move down** is greyed out (rest the mouse on it to see why), **Add section** shows a message instead, and Alt+↑ or Alt+↓ does nothing.
