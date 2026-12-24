@@ -45,12 +45,16 @@ const isSectionHeading = (n: PulpNode) => n.type === 'heading' && n.attrs?.level
 function swallowed(doc: ProseMirrorNode): Set<ProseMirrorNode> {
   const headings = sectionRanges(doc).map((s) => doc.nodeAt(s.from)!);
   const probe = doc.toJSON() as PulpDoc;
-  // Each heading gets a name of its own, so nothing that surfaces from inside a block can pass for it.
+  // Each heading gets a name of its own, random so that no line inside a block, however it is written, was
+  // written to read back as it; and never one the document already holds, protected blocks' Markdown included.
+  const text = JSON.stringify(probe);
+  let mark: string;
+  do mark = `s${Math.random().toString(36).slice(2, 10)}n`; while (text.includes(mark));
   let n = 0;
-  probe.content = probe.content?.map((b) => (isSectionHeading(b) ? { ...b, content: [{ type: 'text', text: `s${n++}` }] } : b));
+  probe.content = probe.content?.map((b) => (isSectionHeading(b) ? { ...b, content: [{ type: 'text', text: `${mark}${n++}` }] } : b));
   const back = parseBody(serializeBody(pruneEmptySections(normalizeDoc(probe)))).content ?? [];
   const kept = new Set(back.filter(isSectionHeading).map((b) => b.content?.[0]?.text));
-  return new Set(headings.filter((_, i) => !kept.has(`s${i}`)));
+  return new Set(headings.filter((_, i) => !kept.has(`${mark}${i}`)));
 }
 
 /**

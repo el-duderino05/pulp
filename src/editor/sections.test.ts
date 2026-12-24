@@ -289,3 +289,10 @@ it('Alt+Arrow does nothing when the move is refused', () => {
   expect(press(ed, 'ArrowDown', { altKey: true }).defaultPrevented).toBe(true);
   expect(ed.state.doc).toBe(before);
 });
+
+it('a heading-like line inside a block cannot stand in for a section the move would lock', () => {
+  const ed = make('## A\n\n```\n## s1\n```\n\n## B\n\n```\nfoo\n');
+  const before = ed.state.doc;
+  expect(ed.commands.moveSection(1, -1)).toBe(false);
+  expect(ed.state.doc).toBe(before);
+});
