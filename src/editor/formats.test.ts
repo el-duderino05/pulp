@@ -194,12 +194,15 @@ describe('merging a paragraph into a heading keeps words apart', () => {
     });
   });
 
-  it('Backspace inside the text only deletes, and at the very start of the document changes nothing', () => {
+  // Inside the text the browser deletes, which jsdom does not do: here it shows that no edit is made instead.
+  it('Backspace with nothing to merge makes no edit of its own', () => {
     const e = mountIn('One\\\ntwo\n\n## Head\n', 'document');
     let updates = 0;
     e.on('update', () => updates++);
-    e.commands.setTextSelection(1);
-    plain(e, 'Backspace', 8);
+    for (const pos of [1, 3]) {
+      e.commands.setTextSelection(pos);
+      plain(e, 'Backspace', 8);
+    }
     expect(updates).toBe(0);
     expect(written(e)).toBe('One\\\ntwo\n\n## Head\n');
   });
