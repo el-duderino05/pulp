@@ -206,7 +206,7 @@ input {
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: none; border-radius: 3px; background: transparent; color: inherit; cursor: pointer; }
 .btn-icon:hover { background: var(--teal-tint); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-@media (pointer: coarse) { .btn, .btn-icon, .menu button, .field input, .row input, .dialog input { min-height: 44px; } .btn-icon { width: 44px; } }
+@media (pointer: coarse) { .btn, .btn-icon, .field input, .row input, .dialog input { min-height: 44px; } .btn-icon { width: 44px; } }
 .tag { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--teal-tint); color: var(--teal); font-size: 13px; border: none; font-family: inherit; cursor: pointer; }
 .actions { display: flex; justify-content: flex-end; gap: 12px; }
 .error { color: var(--ochre); font-size: 14px; }
@@ -240,6 +240,7 @@ input {
 .menu { position: absolute; right: 20px; top: 48px; z-index: 10; list-style: none; margin: 0; padding: 4px; background: var(--sheet); border-radius: 3px; box-shadow: var(--shadow-raised); min-width: 180px; }
 .menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; text-align: left; border: none; background: none; color: var(--ink); padding: 0 12px; border-radius: 3px; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { background: var(--teal-tint); }
+.menu button:disabled { opacity: 0.5; background: none; cursor: default; }
 /* The veil stays dark in every theme, Dark included. */
 .scrim { position: fixed; inset: 0; background: rgb(36 33 29 / 45%); display: flex; align-items: center; justify-content: center; z-index: 20; animation: fade-in var(--fast) var(--ease); }
 [data-theme="dark"] .scrim, [data-theme="dark"] .drawer-scrim { background: rgb(0 0 0 / 40%); }
@@ -293,6 +294,7 @@ input {
 .tree-menu .menu { position: static; width: 200px; }
 .project-trash, .project-foot { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; } /* .project-foot: Project trash, restyled in Task 8 */
 .trash-link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: none; background: none; font-size: 14px; color: var(--ink); cursor: pointer; }
+@media (pointer: coarse) { .menu button, .back, .trash-link { min-height: 44px; } } /* after the 36px each one sets */
 .project-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .project-scroll { flex: 1; padding: 24px 24px 48px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
 .project-scroll article { position: relative; box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: var(--shadow-soft); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
@@ -401,7 +403,6 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .section-empty { display: flex; align-items: center; min-height: 36px; margin: -4px 0 0; padding: 0 8px 0 0; border: none; border-radius: 3px; background: none; font: italic 18px/1.6 var(--font-doc); color: var(--muted); cursor: pointer; user-select: none; }
 .section-anchor { position: absolute; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
 .section-anchor .menu button { font: inherit; }
-.section-anchor .menu button:disabled { opacity: 0.5; background: none; cursor: default; }
 .section-anchor .menu { top: 0; right: 0; width: max-content; }
 .section-anchor li:last-child { border-top: 1px solid var(--hairline); }
 .menu-hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
