@@ -1328,7 +1328,14 @@ it('clicking the open item never puts an older title over a newer one', async ()
   expect(titleField().value).toBe('Chapter 1 bis');
 });
 
-it('+ Note straight after opening a project goes to Notes, and shows it even if Notes was closed', async () => {
+it('+ Note straight after opening a project goes to Notes', async () => {
+  const { calls, user } = await setup();
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'create_note')[0].args.folder).toBe('fn');
+});
+
+it('a new note opens Notes if it was closed', async () => {
   const { calls, user } = await setup();
   await user.click(item('Notes')); // collapses it
   await user.click(item('Chapter 1'));
@@ -1336,4 +1343,19 @@ it('+ Note straight after opening a project goes to Notes, and shows it even if 
   await screen.findByRole('heading', { name: 'Untitled note' });
   expect(sent(calls, 'create_note')[0].args.folder).toBe('fn');
   expect(item('Untitled note')).toBeTruthy();
+});
+
+it('the open item decides the folder, not a row the arrows passed over', async () => {
+  const tree = roleTree();
+  tree[1].children.push({ id: 'fv', title: 'Villains', kind: 'folder', children: [doc('v1', 'Vic')] });
+  const calls = mock({ create_profile: () => 'n9' }, () => structuredClone(tree));
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: structuredClone(tree), firstDocument: 'v1' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title v1' });
+  item('Vic').focus();
+  await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}'); // onto Chapter 2, without opening it
+  expect(item('Chapter 2').getAttribute('aria-selected')).toBe('true');
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  await user.click(screen.getByRole('menuitem', { name: 'Character' }));
+  await waitFor(() => expect(sent(calls, 'create_profile')[0]?.args.folder).toBe('fv'));
 });
