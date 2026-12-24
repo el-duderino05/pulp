@@ -16,7 +16,7 @@ type Props = {
   project: string;
   id: string;
   kind?: string;
-  facts: Facts; // read once: what is on screen is newer than any later copy, and a restore remounts
+  facts: Facts;
   onNames: (before: ProfileNames | null, after: ProfileNames | null) => void;
   onRemoved: (undo: () => void) => void;
   onState: (s: SaveState, error?: unknown) => void;
@@ -35,7 +35,9 @@ const blank = (f: ProfileField) => !f.label.trim() && !f.value.trim();
 const payload = (d: Data) => JSON.stringify({ names: d.names, fields: d.rows.filter((r) => !blank(r)).map(({ label, value }) => ({ label, value })) });
 
 const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props, ref) {
-  const { project, id, facts, focusFirstName, locked } = props;
+  const { project, id, focusFirstName, locked } = props;
+  // Read once, editable and all: what is on screen is newer than any later copy, and a restore remounts.
+  const [facts] = useState(props.facts);
   const character = props.kind === 'character';
   const cb = useRef(props);
   cb.current = props;
@@ -237,7 +239,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
                 <button
                   type="button" className="btn-icon facts-grip" draggable={!locked} disabled={locked}
                   data-key={row.key} data-part="grip" aria-label={t('profile.dragField', { label })} title={t('profile.dragField', { label })}
-                  onDragStart={(e) => { dragged.current = row.key; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', label); }}
+                  onDragStart={(e) => { dragged.current = row.key; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('application/x-pulp-field', label); /* not text: a missed drop must type nothing */ }}
                   onDragEnd={() => { dragged.current = null; }}
                 ><GripIcon /></button>
                 <input

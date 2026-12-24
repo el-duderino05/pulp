@@ -110,6 +110,8 @@ it('dragging a grip onto another row moves it there', async () => {
   expect(labels()).toEqual(['Occupation', 'Pronunciation', 'Age']);
   await flush();
   expect(saves()).toHaveLength(1);
+  // A private type only: a drop that misses the rows must not type the label into the body or a name.
+  expect(data.setData.mock.calls.map((c) => c[0])).toEqual(['application/x-pulp-field']);
   expect(fireEvent.dragOver(box('Age'), { dataTransfer: data })).toBe(true); // any other drag is left alone
 });
 
@@ -177,6 +179,19 @@ it('newer typing is never replaced by a fresh copy of the facts', async () => {
   rerender(<ProfileFacts ref={ref} {...props} facts={facts()} />);
   expect(box('Age').value).toBe('34');
   expect(document.activeElement).toBe(box('Age'));
+});
+
+it('a later copy that says read-only, or editable, changes nothing until a remount', async () => {
+  const { user, rerender, ref, flush, saves, ...props } = setup();
+  await user.type(box('Age'), '34');
+  rerender(<ProfileFacts ref={ref} {...props} facts={facts({ editable: false })} />);
+  await flush();
+  expect(saves()).toHaveLength(1); // the pending edit is not thrown away
+  cleanup();
+  const locked = setup({ facts: facts({ editable: false }) });
+  locked.rerender(<ProfileFacts {...locked} facts={facts({ fields: [] })} />);
+  expect(screen.queryByRole('textbox')).toBeNull(); // never editable over the old, partial rows
+  expect(screen.getByText('Keeper')).toBeTruthy();
 });
 
 it('a new character starts in First name', () => {

@@ -1395,24 +1395,45 @@ it('editing the first name of an untitled character renames it', async () => {
   expect(order(calls)).toEqual(['save_profile_facts:d1', 'rename_node:d1', 'read_document:d2']);
 });
 
-it('the next item is not read until a rename started by the flush is done; Back waits too', async () => {
-  let done!: () => void;
-  const { calls, user } = await setupProfile({ rename_node: () => new Promise<void>((r) => { done = r; }) });
-  await user.type(field('First name'), 'Ana');
+// Holds rename_node until done() is called.
+async function heldRename() {
+  const held = { done: () => {} };
+  const setupResult = await setupProfile({ rename_node: () => new Promise<void>((r) => { held.done = r; }) });
+  await setupResult.user.type(field('First name'), 'Ana');
+  return { ...setupResult, held };
+}
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+it('the next item is not read until a rename started by the flush is done', async () => {
+  const { calls, user, held } = await heldRename();
   await user.click(item('Chapter 2'));
   await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
-  await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+  await settle();
   expect(sent(calls, 'read_document')).toHaveLength(1);
-  await act(async () => { done(); });
+  await act(async () => { held.done(); });
   await screen.findByRole('heading', { name: 'Title d2' });
 });
 
-it('closing the window flushes the facts and the rename they start', async () => {
-  const { calls, user } = await setupProfile();
-  await user.type(field('First name'), 'Ana');
-  await act(async () => { await win.handler!({ preventDefault() {} }); });
+it('Back waits for a rename started by the flush', async () => {
+  const { calls, user, held } = await heldRename();
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await settle();
+  expect(sent(calls, 'close_project')).toEqual([]);
+  await act(async () => { held.done(); });
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+it('closing the window flushes the facts and waits for the rename they start', async () => {
+  const { calls, held } = await heldRename();
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }); });
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await settle();
   expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
   expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana');
+  expect(win.destroy).not.toHaveBeenCalled();
+  await act(async () => { held.done(); await closing; });
   expect(win.destroy).toHaveBeenCalled();
 });
 

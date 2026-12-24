@@ -378,14 +378,16 @@ input {
 .facts .btn-icon.facts-grip { margin-left: -40px; cursor: grab; } /* in the sheet's margin, so labels line up and keep their width */
 .facts .btn-icon { flex: none; color: var(--muted); }
 .facts-grip:disabled, .facts .btn-icon:disabled, .add-field:disabled { opacity: 0.5; cursor: default; }
-.facts-tags { flex-wrap: wrap; }
+.facts-tags { flex-wrap: wrap; row-gap: 12px; padding: 6px 0; }
+.facts-label .facts-input { padding-left: 0; }
 .facts-tags .facts-input { flex-basis: 120px; }
-.name-tag { display: inline-flex; align-items: center; max-width: 100%; padding-left: 10px; border: 1px solid var(--hairline); border-radius: 999px; font-size: 13px; }
+.name-tag { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; max-width: 100%; padding-left: 10px; border: 1px solid var(--hairline); border-radius: 999px; font-size: 13px; }
 span.name-tag:not(:has(button)) { padding-right: 10px; }
+.name-tag .btn-icon { margin-block: -6px; } /* the pill stays 24 px; the target stays full size */
 .add-field { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
 .project-main { position: relative; }
 .undo-notice { position: absolute; left: 50%; bottom: 16px; z-index: 15; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; white-space: nowrap; padding: 6px 6px 6px 16px; border-radius: 3px; background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-raised); font-family: var(--font-ui); font-size: 14px; }
-@media (pointer: coarse) { .facts .btn-icon.facts-grip { margin-left: -48px; } .facts-input { min-height: 44px; } .facts-label, .facts-value { min-height: 45px; } .add-field { min-height: 44px; } }
+@media (pointer: coarse) { .facts-tags { row-gap: 20px; padding: 10px 0; } .name-tag .btn-icon { margin-block: -10px; } .facts .btn-icon.facts-grip { margin-left: -48px; } .facts-input { min-height: 44px; } .facts-label, .facts-value { min-height: 45px; } .add-field { min-height: 44px; } }
 @media (max-width: 720px) {
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts-label { min-height: 24px; margin-top: 6px; border-bottom: none; font-size: 13px; }
