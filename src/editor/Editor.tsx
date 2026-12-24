@@ -29,9 +29,11 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
+  const itemType = useRef(doc.itemType ?? 'document');
+  itemType.current = doc.itemType ?? 'document'; // read by the shortcuts, which are set up once
 
   const editor = useEditor({
-    extensions: pulpExtensions(),
+    extensions: pulpExtensions(() => itemType.current),
     content: parseBody(doc.body),
     enableInputRules: false,
     enablePasteRules: false,
@@ -79,7 +81,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     <article className="sheet">
       <h1>{doc.title}</h1>
       <EditorContent editor={editor} className="editor-body" />
-      {editor && <FormatBar editor={editor} itemType={doc.itemType ?? 'document'} />}
+      {editor && <FormatBar editor={editor} itemType={itemType.current} />}
     </article>
   );
 });

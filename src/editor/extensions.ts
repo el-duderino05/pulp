@@ -17,7 +17,9 @@ import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state';
 import { Gapcursor, UndoRedo } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import type { ItemType } from '../app/core';
 import { t } from '../i18n/en';
+import { FORMAT_SETS, toHeading, type FormatAction } from './formats';
 import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
@@ -56,7 +58,7 @@ const PulpHeading = Heading.extend({
   ...noRules,
   addKeyboardShortcuts() {
     return Object.fromEntries(
-      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => this.editor.commands.setHeading({ level })]),
+      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => toHeading(this.editor, level)]),
     );
   },
 }).configure({ levels: [1, 2, 3, 4, 5, 6] });
@@ -119,6 +121,34 @@ const ChecklistKeys = Extension.create({
   },
 });
 
+/** Every formatting shortcut there is. `heading` includes Mod-0: it would undo a profile's section heading. */
+const FORMAT_KEYS: Record<FormatAction, string[]> = {
+  bold: ['Mod-b', 'Mod-B'],
+  italic: ['Mod-i', 'Mod-I'],
+  underline: ['Mod-u', 'Mod-U'],
+  strike: ['Mod-Shift-x'],
+  heading: ['Mod-0', 'Mod-1', 'Mod-2', 'Mod-3', 'Mod-4', 'Mod-5', 'Mod-6'],
+  bulletList: ['Mod-Shift-8'],
+  orderedList: ['Mod-Shift-7'],
+  taskList: ['Mod-Shift-9'],
+};
+
+/**
+ * Runs before every other shortcut. One the item's type does not have is used up here, so that neither
+ * the editor nor the browser's own contenteditable formatting acts on it. The schema stays the same.
+ */
+const formatGate = (itemType: () => ItemType) =>
+  Extension.create({
+    name: 'formatGate',
+    priority: 1001, // above Paragraph's 1000, which would otherwise take Mod-0
+    addKeyboardShortcuts: () =>
+      Object.fromEntries(
+        Object.entries(FORMAT_KEYS).flatMap(([action, keys]) =>
+          keys.map((key) => [key, () => !FORMAT_SETS[itemType()].includes(action as FormatAction)]),
+        ),
+      ),
+  });
+
 /** Puts the cursor at the end of the document, after a final protected block if there is one. */
 export function cursorAtEnd(ed: Editor): void {
   const { doc } = ed.state;
@@ -127,8 +157,9 @@ export function cursorAtEnd(ed: Editor): void {
 }
 
 // Order here is the mark rank order and must equal MARK_ORDER.
-export function pulpExtensions(): Extensions {
+export function pulpExtensions(itemType: () => ItemType = () => 'document'): Extensions {
   return [
+    formatGate(itemType),
     Document,
     PulpParagraph,
     Text,

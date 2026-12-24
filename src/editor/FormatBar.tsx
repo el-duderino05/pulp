@@ -5,14 +5,9 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState, type Keyboard
 import type { ItemType } from '../app/core';
 import { BoldIcon, HeadingIcon, ItalicIcon, ListIcon, OrderedListIcon, StrikeIcon, TaskListIcon, UnderlineIcon } from '../components/Icons';
 import { t } from '../i18n/en';
+import { FORMAT_SETS, toHeading, type FormatAction } from './formats';
 
-export type FormatAction = 'bold' | 'italic' | 'underline' | 'strike' | 'heading' | 'bulletList' | 'orderedList' | 'taskList';
-
-export const FORMAT_SETS: Record<ItemType, FormatAction[]> = {
-  document: ['bold', 'italic', 'underline', 'strike', 'heading', 'bulletList', 'orderedList'],
-  note: ['bold', 'italic', 'strike', 'heading', 'bulletList', 'orderedList', 'taskList'],
-  profile: ['bold', 'italic', 'bulletList', 'orderedList'],
-};
+export { FORMAT_SETS, type FormatAction };
 
 type Action = { Icon: typeof BoldIcon; keys: string; mark?: boolean; run: (e: Editor) => void };
 const ACTIONS: Record<FormatAction, Action> = {
@@ -20,7 +15,7 @@ const ACTIONS: Record<FormatAction, Action> = {
   italic: { Icon: ItalicIcon, keys: 'Ctrl+I', mark: true, run: (e) => e.commands.toggleItalic() },
   underline: { Icon: UnderlineIcon, keys: 'Ctrl+U', mark: true, run: (e) => e.commands.toggleUnderline() },
   strike: { Icon: StrikeIcon, keys: 'Ctrl+Shift+X', mark: true, run: (e) => e.commands.toggleStrike() },
-  heading: { Icon: HeadingIcon, keys: 'Ctrl+2', run: (e) => e.commands.toggleHeading({ level: 2 }) },
+  heading: { Icon: HeadingIcon, keys: 'Ctrl+2', run: (e) => toHeading(e, 2, true) },
   bulletList: { Icon: ListIcon, keys: 'Ctrl+Shift+8', run: (e) => e.commands.toggleBulletList() },
   orderedList: { Icon: OrderedListIcon, keys: 'Ctrl+Shift+7', run: (e) => e.commands.toggleOrderedList() },
   taskList: { Icon: TaskListIcon, keys: 'Ctrl+Shift+9', run: (e) => e.commands.toggleTaskList() },

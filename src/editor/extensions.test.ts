@@ -140,7 +140,7 @@ describe('checklists', () => {
   const mount = (md: string, text: string) => {
     editor = new Editor({
       element: document.body.appendChild(document.createElement('div')),
-      extensions: pulpExtensions(),
+      extensions: pulpExtensions(() => 'note'), // checklists are a note's
       content: parseBody(md),
       enableInputRules: false,
       enablePasteRules: false,

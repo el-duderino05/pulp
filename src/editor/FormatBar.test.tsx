@@ -102,6 +102,31 @@ describe('the floating formatting bar', () => {
     expect(editor.getJSON().content?.[0]?.type).toBe('paragraph');
   });
 
+  it('the heading button keeps the words on either side of a line break apart', async () => {
+    const { editor } = await mount('note', 'One\\\ntwo');
+    select(editor);
+    act(() => { button('Heading').click(); });
+    expect(editor.state.doc.firstChild?.textContent).toBe('One two');
+  });
+
+  it("the editor's shortcuts follow the item it shows, also when the writer switches items", async () => {
+    mockIPC(() => null);
+    let editor!: TiptapEditor;
+    const view = (itemType: ItemType | undefined) => (
+      <Editor project="p1" id="d1" doc={{ title: 'T', body: 'Buy rope', itemType }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onReady={(e) => { editor = e; }} />
+    );
+    const { rerender } = render(view('profile'));
+    await waitFor(() => expect(editor).toBeDefined());
+    const underline = () => {
+      select(editor);
+      act(() => { fireEvent.keyDown(editor.view.dom, { key: 'u', keyCode: 85, ctrlKey: true }); });
+      return editor.isActive('underline');
+    };
+    expect(underline()).toBe(false);
+    rerender(view(undefined)); // no type: a document
+    expect(underline()).toBe(true);
+  });
+
   it('checklist button turns the paragraph into a task item', async () => {
     const { editor } = await mount('note');
     select(editor);
