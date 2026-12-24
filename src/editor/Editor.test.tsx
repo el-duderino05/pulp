@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Project from '../screens/Project';
 import type { OpenedProject, TreeNode } from '../app/core';
 import { normalizeDoc, serializeBody } from '../markdown';
+import { t } from '../i18n/en';
 import Editor, { type EditorHandle } from './Editor';
 import { pruneEmptySections } from './sections';
 
@@ -353,4 +354,25 @@ it('notes get no section controls', async () => {
   act(() => { ed().commands.setTextSelection(3); });
   ed().view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, bubbles: true }));
   expect(text()).toBe(TWO);
+});
+
+it('a move that would lock sections is disabled and says why', async () => {
+  const user = userEvent.setup();
+  mountProfile('## A\n\nx\n\n## B\n\n```\nfoo\n');
+  await user.click(await menuButton('A'));
+  expect(item('Move down').disabled).toBe(true);
+  expect(item('Move down').title).toBe(t('profile.moveLocks'));
+  await user.keyboard('{Escape}');
+  await user.click(await menuButton('B'));
+  expect(item('Move up').disabled).toBe(true);
+  expect(item('Move up').title).toBe(t('profile.moveLocks'));
+});
+
+it('a refused Add section says why, without an Undo', async () => {
+  const user = userEvent.setup();
+  const { text } = mountProfile('## A\n\n```\nfoo\n');
+  await user.click(await screen.findByRole('button', { name: 'Add section' }));
+  expect(screen.getByRole('status').textContent).toBe(t('profile.addLocks'));
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  expect(text()).toBe('## A\n\n```\nfoo\n');
 });

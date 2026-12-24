@@ -408,6 +408,8 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .add-section:disabled { opacity: 0.5; cursor: default; }
 .project-write .section-menu, .project-write .section-empty, .project-write .add-section { display: none; }
 @media (pointer: coarse) { .section-empty, .add-section, .section-anchor .menu button { min-height: 44px; } .profile-body .editor-body h2 { padding-right: 48px; } }
+/* A reason has no button and more to say, so it wraps. */
+.undo-notice.reason { width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; white-space: normal; padding: 10px 16px; }
 /* Write: the sheet's shadow and edge fade to the desk colour. */
 .project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 

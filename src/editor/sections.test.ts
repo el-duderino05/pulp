@@ -228,3 +228,64 @@ it('while locked nothing acts', () => {
   expect(onMenu).not.toHaveBeenCalled();
   expect(ed.getJSON()).toEqual(before);
 });
+
+// A block that is never closed swallows the headings written after it, so nothing may be put after one.
+const UNCLOSED = ['```', '~~~', '<!--', '<script>', '<pre>', '<style>', '<?', '<![CDATA[', '<!DOCTYPE'];
+const SAFE = ['```\nfoo\n```', '<div>\nfoo', '| a |\n| - |\n| 1 |', '[a]: http://x', 'f[^1]\n\n[^1]: n', '    code', '- a\n\n  ```\n  foo', '> ```\n> foo', '$$\nfoo', ':::\nfoo', '---', '* a'];
+const reopened = (ed: Editor) => sectionRanges(ed.schema.nodeFromJSON(parseBody(saved(ed)))).map((s) => s.title);
+const withBlock = (block: string) => `## A\n\nx\n\n## B\n\n${block}\n`;
+
+it.each(UNCLOSED)('refuses a move up, a move down and an add that an unclosed %s would swallow', (open) => {
+  for (const act of [
+    (ed: Editor) => ed.commands.moveSection(1, -1),
+    (ed: Editor) => ed.commands.moveSection(0, 1),
+    (ed: Editor) => ed.commands.addSection('New'),
+  ]) {
+    const ed = make(withBlock(`${open}\nfoo`));
+    const before = ed.state.doc;
+    expect(act(ed)).toBe(false);
+    expect(ed.state.doc).toBe(before);
+    expect(reopened(ed)).toEqual(['A', 'B']);
+  }
+});
+
+it.each(SAFE)('allows them after %j, and every section is there when reopened', (block) => {
+  const up = make(withBlock(block));
+  expect(up.commands.moveSection(1, -1)).toBe(true);
+  expect(reopened(up)).toEqual(['B', 'A']);
+  expect(up.commands.moveSection(1, -1)).toBe(true);
+  expect(up.commands.addSection('New')).toBe(true);
+  expect(reopened(up)).toEqual(['A', 'B', 'New']);
+});
+
+it('refuses a move that would pair two fences the wrong way', () => {
+  const ed = make('## A\n\n```\n## inside\n```\n\n## B\n\n```\nfoo\n');
+  expect(ed.commands.moveSection(1, -1)).toBe(false);
+  expect(ed.commands.moveSection(0, 1)).toBe(false);
+  expect(reopened(ed)).toEqual(['A', 'B']);
+});
+
+it('allows a move that repairs the file, or leaves it no worse', () => {
+  const ed = make('## A\n\n```\nfoo\n');
+  ed.commands.insertContentAt(ed.state.doc.content.size, parseBody('## B\n\n## C\n\ny\n').content as Content);
+  expect(reopened(ed)).toEqual(['A']);
+  expect(ed.commands.moveSection(2, -1)).toBe(true); // B and C are swallowed either way
+  expect(ed.commands.moveSection(0, 1)).toBe(true); // C goes above the block: better
+  expect(reopened(ed)).toEqual(['C', 'A']);
+});
+
+it('empty sections and the blank lines pruned on save do not get a move refused', () => {
+  const ed = make('## A\n\n## B\n\n## C\n\n```\nx\n```\n');
+  ed.commands.fillSection(0);
+  expect(ed.commands.moveSection(0, 1)).toBe(true);
+  expect(ed.commands.addSection('New')).toBe(true);
+  expect(reopened(ed)).toEqual(['B', 'A', 'C', 'New']);
+});
+
+it('Alt+Arrow does nothing when the move is refused', () => {
+  const ed = make(withBlock('```\nfoo'));
+  const before = ed.state.doc;
+  caret(ed, at(ed, 'x'));
+  expect(press(ed, 'ArrowDown', { altKey: true }).defaultPrevented).toBe(true);
+  expect(ed.state.doc).toBe(before);
+});

@@ -2,10 +2,11 @@
 // A profile's sections: its top-level level-2 headings and what follows each.
 import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Fragment, Slice, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { t } from '../i18n/en';
+import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import type { PulpDoc, PulpNode } from '../markdown/model';
 
 export type Section = { from: number; to: number; title: string };
@@ -36,6 +37,33 @@ export function pruneEmptySections(doc: PulpDoc): PulpDoc {
     content: blocks.filter((n, i) =>
       !(n.type === 'paragraph' && !n.content?.length && heading(blocks[i - 1]) && (i + 1 === blocks.length || heading(blocks[i + 1])))),
   };
+}
+
+const isSectionHeading = (n: PulpNode) => n.type === 'heading' && n.attrs?.level === 2;
+
+/** The section headings that would no longer be headings once the document is saved and opened again. */
+function swallowed(doc: ProseMirrorNode): Set<ProseMirrorNode> {
+  const headings = sectionRanges(doc).map((s) => doc.nodeAt(s.from)!);
+  const probe = doc.toJSON() as PulpDoc;
+  // Each heading gets a name of its own, so nothing that surfaces from inside a block can pass for it.
+  let n = 0;
+  probe.content = probe.content?.map((b) => (isSectionHeading(b) ? { ...b, content: [{ type: 'text', text: `s${n++}` }] } : b));
+  const back = parseBody(serializeBody(pruneEmptySections(normalizeDoc(probe)))).content ?? [];
+  const kept = new Set(back.filter(isSectionHeading).map((b) => b.content?.[0]?.text));
+  return new Set(headings.filter((_, i) => !kept.has(`s${i}`)));
+}
+
+/**
+ * True when `after` would lock a section into a protected block that `before` doesn't: a block that was never
+ * closed takes in whatever is written after it. A document that is already like that may stay so, or improve.
+ */
+function locksSections(before: ProseMirrorNode, after: ProseMirrorNode): boolean {
+  // Only a protected block can do it: without one there is nothing to read back.
+  if (!after.content.content.some((b) => b.type.name === 'rawBlock')) return false;
+  const lost = [...swallowed(after)];
+  if (!lost.length) return false; // the usual case: no need to read the old one too
+  const already = swallowed(before);
+  return lost.some((h) => !already.has(h));
 }
 
 declare module '@tiptap/core' {
@@ -112,10 +140,12 @@ export const ProfileSections = Extension.create<Options>({
         const one = sections[index];
         const other = sections[index + by];
         if (!editor.isEditable || !one || !other) return false;
-        if (!dispatch) return true;
         const [a, b] = by > 0 ? [one, other] : [other, one];
+        const swapped = state.doc.slice(b.from, b.to).content.append(state.doc.slice(a.from, a.to).content);
+        if (locksSections(state.doc, state.doc.replace(a.from, b.to, new Slice(swapped, 0, 0)))) return false;
+        if (!dispatch) return true;
         closeHistory(tr).setMeta(ACTION, true);
-        tr.replaceWith(a.from, b.to, state.doc.slice(b.from, b.to).content.append(state.doc.slice(a.from, a.to).content));
+        tr.replaceWith(a.from, b.to, swapped);
         // The replace loses positions inside it, so the selection travels with its section by hand.
         const node = state.selection instanceof NodeSelection;
         const shift = (p: number) => (inSection(a, p, node) ? p + (b.to - b.from) : inSection(b, p, node) ? p - (a.to - a.from) : p);
@@ -136,11 +166,12 @@ export const ProfileSections = Extension.create<Options>({
       },
       addSection: (title) => ({ state, tr, dispatch, editor }) => {
         if (!editor.isEditable) return false;
-        if (!dispatch) return true;
         const heading = state.schema.nodes.heading.create({ level: 2 }, title ? state.schema.text(title) : null);
         const { doc } = state;
         const blank = doc.childCount === 1 && doc.firstChild!.type.name === 'paragraph' && doc.firstChild!.childCount === 0;
         const from = blank ? 0 : doc.content.size;
+        if (locksSections(doc, doc.replace(from, doc.content.size, new Slice(Fragment.from(heading), 0, 0)))) return false;
+        if (!dispatch) return true;
         closeHistory(tr).setMeta(ACTION, true).replaceWith(from, doc.content.size, heading);
         tr.setSelection(TextSelection.create(tr.doc, from + 1, from + heading.nodeSize - 1)).scrollIntoView();
         return true;
