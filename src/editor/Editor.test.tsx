@@ -288,6 +288,15 @@ it('only the newest of the field and section notices shows, and undoes what it s
   expect(screen.queryByRole('button', { name: 'Remove field Location' })).toBeNull();
 });
 
+it('editing a field closes the section notice', async () => {
+  const user = userEvent.setup();
+  mountProfile(TWO);
+  await user.click(await menuButton('About'));
+  await user.click(item('Remove section'));
+  await user.type(screen.getByRole('textbox', { name: /Location|Value/ }), 'Porto');
+  expect(screen.queryByRole('status')).toBeNull();
+});
+
 it('a field removed after a section takes over the notice', async () => {
   const user = userEvent.setup();
   const { text } = mountProfile(TWO);

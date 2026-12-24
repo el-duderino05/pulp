@@ -106,6 +106,17 @@ it('a selected or gap-cursored protected block stays selected when its section m
   expect(ed.state.selection.from).toBe(sectionRanges(ed.state.doc)[0].to);
 });
 
+it('a selected heading belongs to its own section, for moving and for Alt-Arrows', () => {
+  for (const act of [(ed: Editor) => ed.commands.moveSection(2, -1), (ed: Editor) => press(ed, 'ArrowUp', { altKey: true })]) {
+    const ed = make('## A\n\nx\n\n## B\n\ny\n\n## C\n\nz\n');
+    const heading = sectionRanges(ed.state.doc)[2].from;
+    ed.view.dispatch(ed.state.tr.setSelection(NodeSelection.create(ed.state.doc, heading)));
+    act(ed);
+    expect(titles(ed)).toEqual(['A', 'C', 'B']);
+    expect((ed.state.selection as NodeSelection).node.textContent).toBe('C');
+  }
+});
+
 it('removeSection takes the heading and its blocks; undo brings them back', () => {
   const ed = make('## A\n\nx\n\n## B\n\ny\n\n## C\n\nz\n');
   const before = saved(ed);

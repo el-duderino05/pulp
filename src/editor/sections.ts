@@ -3,7 +3,7 @@
 import { Extension } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { NodeSelection, Plugin, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { t } from '../i18n/en';
 import type { PulpDoc, PulpNode } from '../markdown/model';
@@ -20,6 +20,12 @@ export function sectionRanges(doc: ProseMirrorNode): Section[] {
   });
   return out;
 }
+
+/**
+ * The section a selection end is in. A selected block is at its own start; a cursor may be at its section's
+ * end (a gap cursor after a protected block), which is also where the next one starts.
+ */
+const inSection = (s: Section, p: number, node: boolean) => (node ? p >= s.from && p < s.to : p > s.from && p <= s.to);
 
 /** Removes an empty paragraph that is the only block in a section, so untouched sections save as just their heading. */
 export function pruneEmptySections(doc: PulpDoc): PulpDoc {
@@ -111,7 +117,8 @@ export const ProfileSections = Extension.create<Options>({
         closeHistory(tr).setMeta(ACTION, true);
         tr.replaceWith(a.from, b.to, state.doc.slice(b.from, b.to).content.append(state.doc.slice(a.from, a.to).content));
         // The replace loses positions inside it, so the selection travels with its section by hand.
-        const shift = (p: number) => (p > a.from && p <= a.to ? p + (b.to - b.from) : p > b.from && p <= b.to ? p - (a.to - a.from) : p);
+        const node = state.selection instanceof NodeSelection;
+        const shift = (p: number) => (inSection(a, p, node) ? p + (b.to - b.from) : inSection(b, p, node) ? p - (a.to - a.from) : p);
         const selection = state.selection.toJSON();
         for (const key of ['anchor', 'head', 'pos']) if (key in selection) selection[key] = shift(selection[key]);
         tr.setSelection(Selection.fromJSON(tr.doc, selection)).scrollIntoView();
@@ -150,8 +157,8 @@ export const ProfileSections = Extension.create<Options>({
   addKeyboardShortcuts() {
     // Always used up, so the browser doesn't move the cursor when there is nowhere to move the section.
     const move = (by: -1 | 1) => () => {
-      const { from } = this.editor.state.selection;
-      const i = sectionRanges(this.editor.state.doc).findIndex((s) => from > s.from && from <= s.to);
+      const { selection } = this.editor.state;
+      const i = sectionRanges(this.editor.state.doc).findIndex((s) => inSection(s, selection.from, selection instanceof NodeSelection));
       if (i >= 0) this.editor.commands.moveSection(i, by);
       return true;
     };
