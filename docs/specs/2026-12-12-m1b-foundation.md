@@ -107,7 +107,7 @@ created: 2026-12-12T10:00:00Z
 
 ### 3.4 New projects
 
-From Plan 1, `create_project` adds three tree folders after Manuscript: **Characters** (`characters/`), **Places** (`places/`) and **Notes** (`notes/`, which already exists on disk). Existing projects are never changed: their owner adds folders as they like. Notes and profiles can live in any folder. "+ Profile" offers character, place or item; inside Characters or Places the matching kind is pre-selected.
+From Plan 1, `create_project` adds three tree folders after Manuscript: **Characters** (`characters/`), **Places** (`places/`) and **Notes** (`notes/`, which already exists on disk). Existing projects are never changed: their owner adds folders as they like. Notes and profiles can live in any folder. "+ Profile" offers character, place or item; inside Characters or Places the matching kind is pre-selected. Decided by Gonçalo on 2026-12-24: unless the writer has selected a folder, a new note or profile goes to its own folder (notes and Item profiles to Notes, characters to Characters, places to Places), or to the open item's subfolder inside it. In a project without that folder it goes beside the open item, or else in the first folder.
 
 ### 3.5 Settings files
 

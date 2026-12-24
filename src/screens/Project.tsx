@@ -299,7 +299,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setRenamingId(id);
     });
     const createItem = (kind: NewKind) => () => act(async () => {
-      const folder = targetFolder(live.current.tree, live.current.selectedId, kind);
+      const { tree: nodes, selectedId: sel, openId: shown } = live.current;
+      // A folder the writer selected wins; otherwise what counts is the open item, not a row the arrows passed over.
+      const folder = targetFolder(nodes, find(nodes, sel)?.node.kind === 'folder' ? sel : shown ?? sel, kind);
       if (!folder || !(await leaveDocument())) return; // first, so nothing is made that could not then be opened
       const title = t(`untitled.${kind}`);
       const id = kind === 'note' ? await createNote(pid, folder, title) : await createProfile(pid, folder, title, kind);

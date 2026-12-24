@@ -1327,3 +1327,13 @@ it('clicking the open item never puts an older title over a newer one', async ()
   await act(async () => { release.forEach((r) => r()); });
   expect(titleField().value).toBe('Chapter 1 bis');
 });
+
+it('+ Note straight after opening a project goes to Notes, and shows it even if Notes was closed', async () => {
+  const { calls, user } = await setup();
+  await user.click(item('Notes')); // collapses it
+  await user.click(item('Chapter 1'));
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'create_note')[0].args.folder).toBe('fn');
+  expect(item('Untitled note')).toBeTruthy();
+});
