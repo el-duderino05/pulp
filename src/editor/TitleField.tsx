@@ -12,17 +12,21 @@ type Props = {
   readOnly?: boolean;
 };
 
-// The sheet's title, one line. Enter and blur commit; Escape and a blank title restore.
+// The sheet's title: a one-line value that wraps on screen. Enter and blur commit; Escape and a blank title restore.
 const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, onCommit, focusOnMount, onEnter, readOnly }, ref) {
   const [draft, setDraft] = useState(title);
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const typed = useRef(title);
   // What the item is called, or is about to be: the `title` prop lags behind a commit, so compare against this.
   const sent = useRef(title);
   const show = (v: string) => { typed.current = v; setDraft(v); };
+  const real = useRef(title); // the last confirmed title, where a failed rename goes back to
+  real.current = title;
+  const pending = useRef(0);
+  const latest = useRef(0);
 
   useEffect(() => {
-    if (title === sent.current) return;
+    if (pending.current || title === sent.current) return; // a newer commit outranks an older one landing
     if (typed.current === sent.current) show(title); // renamed elsewhere; never over unsent typing
     sent.current = title;
   }, [title]);
@@ -41,35 +45,54 @@ const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, o
     if (next === before) return;
     if (!next.trim()) { show(before); return; }
     sent.current = next;
-    onCommit(next).catch(() => { // the caller shows the error
-      if (sent.current !== next) return;
-      sent.current = before;
-      show(before);
-    });
+    const mine = ++latest.current;
+    pending.current++;
+    onCommit(next).then(
+      () => { pending.current--; },
+      () => { // the caller shows the error
+        pending.current--;
+        if (mine !== latest.current) return; // a newer commit is on its way
+        sent.current = real.current;
+        if (typed.current === next) show(real.current); // never over newer typing
+      },
+    );
   };
   useImperativeHandle(ref, () => ({ commit }));
 
   return (
-    <input
-      ref={input}
-      className="title-field"
-      aria-label={t('editor.title')}
-      value={draft}
-      readOnly={readOnly}
-      onChange={(e) => show(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === 'Enter') {
-          e.preventDefault(); // or the newline lands in the body that takes focus
-          commit();
-          onEnter?.();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          show(sent.current);
-        }
-      }}
-    />
+    // The wrapper's hidden copy of the text gives the textarea its height: it follows the text and the width in any webview.
+    <span className="title-grow" data-value={draft}>
+      <textarea
+        ref={input}
+        rows={1}
+        className="title-field"
+        aria-label={t('editor.title')}
+        value={draft}
+        readOnly={readOnly}
+        onChange={(e) => {
+          const el = e.target;
+          const line = el.value.replace(/[\r\n]+/g, ' ');
+          if (line !== el.value) { // a pasted line break; keep the caret where the paste ended
+            const at = el.selectionStart - (el.value.length - line.length);
+            el.value = line;
+            el.setSelectionRange(at, at);
+          }
+          show(line);
+        }}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter') {
+            e.preventDefault(); // no newline here, nor in the body that takes focus
+            commit();
+            onEnter?.();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            show(sent.current);
+          }
+        }}
+      />
+    </span>
   );
 });
 

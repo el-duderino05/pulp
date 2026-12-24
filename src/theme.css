@@ -297,8 +297,12 @@ input {
 .project-scroll { flex: 1; padding: 24px 24px 48px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
 .project-scroll article { position: relative; box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: var(--shadow-soft); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
 .project-scroll h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 28px; }
-/* The sheet's title: an input that looks like the heading around it. */
-.title-field { display: block; width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; padding: 0; border: none; border-radius: 3px; background: transparent; font: inherit; color: inherit; text-overflow: ellipsis; caret-color: var(--teal); }
+/* The sheet's title: a textarea that looks like the heading around it. It shares one grid cell with a hidden copy of its
+   text, which sets the height (field-sizing is missing from WebKitGTK and older WKWebView). */
+.title-grow { display: grid; grid-template-columns: minmax(0, 1fr); }
+.title-grow::after { content: attr(data-value) " "; visibility: hidden; }
+.title-grow::after, .title-field { grid-area: 1 / 1; margin: 0; padding: 0; border: none; font: inherit; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
+.title-field { display: block; width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; resize: none; overflow: hidden; border-radius: 3px; background: transparent; color: inherit; caret-color: var(--teal); }
 @media (pointer: coarse) { .title-field { min-height: 44px; } }
 .kind-line { margin: 0 0 -8px; display: flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-size: 13px; color: var(--muted); }
 .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }

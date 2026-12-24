@@ -12,7 +12,7 @@ import FormatBar from './FormatBar';
 import TitleField, { type TitleHandle } from './TitleField';
 import { countWords } from './words';
 
-export type EditorHandle = { flush(): Promise<boolean>; commitTitle(): void; focus(): void; dirty(): boolean; lock(locked: boolean): void };
+export type EditorHandle = { flush(): Promise<boolean>; commitTitle(): void; focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean };
 
 type Props = {
   project: string;
@@ -83,6 +83,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     focus: () => { editor?.commands.focus(); },
     dirty: () => saver.current?.dirty ?? false,
     lock: (on) => { setLocked(on); editor?.setEditable(!on); },
+    locked: () => !editor?.isEditable,
   }), [editor]);
 
   const toBody = () => {

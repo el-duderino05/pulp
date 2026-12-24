@@ -1099,7 +1099,7 @@ const roleTree = (): TreeNode[] => [
   { id: 'fc', title: 'Characters', kind: 'folder', role: 'characters', children: [] },
   { id: 'fn', title: 'Notes', kind: 'folder', role: 'notes', children: [] },
 ];
-const titleField = () => screen.getByRole('textbox', { name: t('editor.title') }) as HTMLInputElement;
+const titleField = () => screen.getByRole('textbox', { name: t('editor.title') }) as HTMLTextAreaElement;
 
 // A core that keeps what it is told, so a new or renamed item reads back as it would on disk.
 async function setup(over: Record<string, (args: any) => unknown> = {}, start: Partial<OpenedProject> = {}) {
@@ -1274,4 +1274,56 @@ it('a tree action waits for a title rename that is still on its way', async () =
   expect(sent(calls, 'create_folder')).toHaveLength(0);
   await act(async () => finish());
   await waitFor(() => expect(sent(calls, 'create_folder')).toHaveLength(1));
+});
+
+// rename_node calls that stay pending until the test settles them.
+function heldRenames() {
+  const jobs: { ok: () => void; fail: () => void }[] = [];
+  const rename_node = () => new Promise<null>((ok, no) => jobs.push({ ok: () => ok(null), fail: () => no({ code: 'io', detail: '' }) }));
+  return { jobs, rename_node };
+}
+
+it('renames run one at a time, and a switch waits for both, even when the first fails', async () => {
+  const { jobs, rename_node } = heldRenames();
+  const { calls, user } = await setup({ rename_node });
+  await user.type(titleField(), ' a{Enter}');
+  await user.type(titleField(), ' b');
+  await user.click(item('Chapter 2'));
+  expect(sent(calls, 'rename_node')).toHaveLength(1); // the second waits its turn
+  await act(async () => jobs[0].fail());
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(2));
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toHaveLength(0);
+  await act(async () => jobs[1].ok());
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Chapter 1 a', 'Chapter 1 a b']);
+});
+
+// Reads after the first stay pending, as a slow disk would leave them, and then answer with what was on disk when asked.
+function slowReread() {
+  const release: (() => void)[] = [];
+  let reads = 0;
+  const read_document = () => {
+    const old = { title: 'Chapter 1', itemType: 'document', body: 'Body of d1' };
+    return reads++ === 0 ? old : new Promise((r) => release.push(() => r(old)));
+  };
+  return { release, read_document };
+}
+
+it('clicking the open item never puts an older body over newer text', async () => {
+  const { release, read_document } = slowReread();
+  const { user } = await setup({ read_document });
+  await user.click(item('Chapter 1'));
+  await user.type(bodyBox(), 'XYZ');
+  await act(async () => { release.forEach((r) => r()); });
+  expect(bodyBox().textContent).toContain('XYZ');
+});
+
+it('clicking the open item never puts an older title over a newer one', async () => {
+  const { release, read_document } = slowReread();
+  const { user } = await setup({ read_document });
+  await user.click(item('Chapter 1'));
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(item('Chapter 1 bis')).toBeTruthy());
+  await act(async () => { release.forEach((r) => r()); });
+  expect(titleField().value).toBe('Chapter 1 bis');
 });

@@ -184,7 +184,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   // Outside `act`, which drops calls while busy: the blur that commits a title is often followed by a click that must land.
   const renameItem = (id: string, title: string) => {
+    const before = renaming.current; // one at a time, so the newest job covers them all
     const job = (async () => {
+      if (before) await before; // never rejects: a failed rename does not stop the next
       try {
         await renameNode(pid, id, title);
       } catch (e) {
@@ -243,6 +245,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
   const open = useCallback(async (id: string, focusTitle = false) => {
+    // Already open and editable: what is on screen is the newest there is, so never read an older copy over it.
+    // A locked editor (a restore whose re-read failed) or a missing one is still reloaded.
+    if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) return;
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
