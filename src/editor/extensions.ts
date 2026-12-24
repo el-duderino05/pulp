@@ -134,14 +134,16 @@ export function pulpExtensions(): Extensions {
     Text,
     PulpHeading,
     Blockquote.extend({ content: 'paragraph+', ...noShortcuts }),
-    BulletList.extend({ group: 'block', ...noShortcuts, addProseMirrorPlugins: () => [] }),
+    // The `list` group is how toggleList finds the list it is in, to turn it off or convert it.
+    // Their own shortcuts are Mod-Shift-8, -7 and -9.
+    BulletList.extend({ group: 'block list', ...noRules, addProseMirrorPlugins: () => [] }),
     OrderedList.extend({
-      group: 'block',
-      ...noShortcuts,
+      group: 'block list',
+      ...noRules,
       addProseMirrorPlugins: () => [],
       addAttributes: () => ({ start: { default: 1 } }),
     }),
-    TaskList.extend({ group: 'block', ...noShortcuts }),
+    TaskList.extend({ group: 'block list', ...noRules }),
     // List items keep their Enter / Tab / Shift-Tab handling.
     ListItem.extend({
       content: itemContent,
@@ -156,7 +158,13 @@ export function pulpExtensions(): Extensions {
     RawBlock,
     Bold.extend(noRules),
     Italic.extend(noRules),
-    Strike.extend({ excludes: 'subscript strike', ...noShortcuts }),
+    Strike.extend({
+      excludes: 'subscript strike',
+      ...noRules,
+      addKeyboardShortcuts() {
+        return { 'Mod-Shift-x': () => this.editor.commands.toggleStrike() };
+      },
+    }),
     Underline.extend(noRules),
     SmallCaps,
     Subscript.extend({ excludes: 'superscript strike subscript', ...noShortcuts }),

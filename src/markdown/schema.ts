@@ -12,13 +12,13 @@ const nodes: Record<string, NodeSpec> = {
     attrs: { level: { validate: 'number' } },
   },
   blockquote: { group: 'block', content: 'paragraph+' },
-  bulletList: { group: 'block', content: 'listItem+' },
+  bulletList: { group: 'block list', content: 'listItem+' },
   orderedList: {
-    group: 'block',
+    group: 'block list',
     content: 'listItem+',
     attrs: { start: { default: 1, validate: 'number' } },
   },
-  taskList: { group: 'block', content: 'taskItem+' },
+  taskList: { group: 'block list', content: 'taskItem+' },
   listItem: { content: 'paragraph (paragraph | bulletList | orderedList | taskList)*' },
   taskItem: {
     content: 'paragraph (paragraph | bulletList | orderedList | taskList)*',

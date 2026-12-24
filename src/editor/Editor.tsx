@@ -6,6 +6,7 @@ import { saveDocument, type DocumentView } from '../app/core';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
+import FormatBar from './FormatBar';
 import { countWords } from './words';
 
 export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
@@ -78,6 +79,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     <article className="sheet">
       <h1>{doc.title}</h1>
       <EditorContent editor={editor} className="editor-body" />
+      {editor && <FormatBar editor={editor} itemType={doc.itemType ?? 'document'} />}
     </article>
   );
 });

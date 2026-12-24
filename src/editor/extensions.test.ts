@@ -209,7 +209,7 @@ describe('checklists', () => {
   it('every checklist style in theme.css matches the mounted editor, before and after a tick', () => {
     const css = readFileSync('src/theme.css', 'utf8');
     const selectors = [...css.matchAll(/\.editor-body [^{},]*data-type="task[^{},]*(?= \{)/g)].map((m) => m[0]);
-    const itemSelectors = selectors.filter((s) => !s.endsWith('ul[data-type="taskList"]'));
+    const itemSelectors = selectors.filter((s) => !s.endsWith('ul[data-type="taskList"]') && !s.includes('[data-checked'));
     // The item, its text, its click area (twice: once for touch) and its box.
     expect(itemSelectors).toHaveLength(5);
     const e = mount('- [ ] Trip\n  - [x] Tickets\n- [ ] Rope\n', 'Trip');
@@ -220,6 +220,52 @@ describe('checklists', () => {
     press(e, 'Enter', { ctrlKey: true });
     expect(boxes(e)[0].checked).toBe(true);
     expect(matched()).toEqual(everyItem);
+  });
+
+  it("the done style in theme.css reaches a ticked item's own text only", () => {
+    const css = readFileSync('src/theme.css', 'utf8');
+    const rule = /(\.editor-body [^{}]*\[data-checked="true"\][^{}]*?) \{([^}]*)\}/.exec(css);
+    expect(rule?.[2]).toContain('color: var(--muted)');
+    expect(rule?.[2]).toContain('text-decoration: line-through');
+    expect(rule?.[2]).toContain('text-decoration-thickness: 1px');
+    const e = mount('- [ ] Trip\n  - [ ] Tickets\n', 'Trip');
+    e.view.dom.parentElement!.className = 'editor-body';
+    const done = () => [...document.querySelectorAll(rule![1]!)].map((p) => p.textContent);
+    expect(done()).toEqual([]);
+    press(e, 'Enter', { ctrlKey: true });
+    expect(done()).toEqual(['Trip']); // the unticked item nested under it is not done
+  });
+
+  it.each([
+    ['Ctrl+Shift+8', '*', 56, '- Trip\n'],
+    ['Ctrl+Shift+8 (German, Spanish, Portuguese)', '(', 56, '- Trip\n'],
+    ['Ctrl+Shift+8 (French)', '8', 56, '- Trip\n'],
+    ['Ctrl+Shift+7', '&', 55, '1. Trip\n'],
+    ['Ctrl+Shift+7 (German, Spanish, Portuguese)', '/', 55, '1. Trip\n'],
+    ['Ctrl+Shift+9', '(', 57, '- [ ] Trip\n'],
+    ['Ctrl+Shift+9 (German, Spanish, Portuguese)', ')', 57, '- [ ] Trip\n'],
+    ['Ctrl+Shift+X', 'X', 88, '~~Trip~~\n'],
+  ])('%s: key %s makes it, and pressing again takes it off', (_name, key, keyCode, md) => {
+    const e = mount('Trip\n', 'Trip');
+    e.commands.setTextSelection({ from: 1, to: 5 });
+    press(e, key, { ctrlKey: true, shiftKey: true, keyCode });
+    expect(written(e)).toBe(md);
+    press(e, key, { ctrlKey: true, shiftKey: true, keyCode });
+    expect(written(e)).toBe('Trip\n');
+  });
+
+  it.each([
+    ['- Trip\n- Rope\n', 'toggleOrderedList', '1. Trip\n2. Rope\n'],
+    ['- Trip\n- Rope\n', 'toggleTaskList', '- [ ] Trip\n- [ ] Rope\n'],
+    ['- [ ] Trip\n- [ ] Rope\n', 'toggleBulletList', '- Trip\n- Rope\n'],
+    ['1. Trip\n2. Rope\n', 'toggleBulletList', '- Trip\n- Rope\n'],
+  ] as const)('%j: %s converts the whole list', (from, command, to) => {
+    const e = mount(from, 'Trip');
+    let end = 0;
+    e.state.doc.descendants((n, pos) => { if (n.text === 'Rope') end = pos + 4; });
+    e.commands.setTextSelection({ from: 3, to: end });
+    e.commands[command]();
+    expect(written(e)).toBe(to);
   });
 
   it('clicking a box ticks its item', () => {
