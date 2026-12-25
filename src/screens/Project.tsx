@@ -374,11 +374,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         run: withSel(async (f) => {
           if (!(await leaveDocument())) return;
           const hasOpen = !!find([f.node], live.current.openId);
+          const wasLocked = editorRef.current?.locked(); // by a restore that could not re-read: its old text must stay locked
           if (hasOpen) editorRef.current?.lock(true);
           try {
             await trashNode(pid, f.node.id);
           } catch (e) {
-            if (hasOpen) editorRef.current?.lock(false);
+            if (hasOpen && !wasLocked) editorRef.current?.lock(false);
             throw e;
           }
           if (hasOpen) { // gone, even if the refresh fails: never leave it on screen, locked or not

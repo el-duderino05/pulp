@@ -1718,6 +1718,32 @@ for (const name of ['Chapter 1', 'Manuscript']) {
   });
 }
 
+it('a failed move to the trash does not unlock the old text a failed restore left on screen', async () => {
+  let restored = false;
+  let failRead = false;
+  const { calls, user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => { restored = failRead = true; return null; },
+    read_document: () => {
+      if (failRead) { failRead = false; throw { code: 'Locked', detail: '' }; }
+      return profile('Mine', restored ? 'Old' : 'Ana');
+    },
+    trash_node: () => { throw { code: 'Locked', detail: '' }; },
+  }, 'Ana', 'Mine');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await screen.findByRole('alert');
+  expect(typable()).toEqual(ALL_LOCKED);
+  item('Chapter 1').focus();
+  await user.keyboard('{Delete}');
+  await waitFor(() => expect(sent(calls, 'trash_node')).toHaveLength(1));
+  await settle();
+  expect(typable()).toEqual(ALL_LOCKED);
+  await user.click(item('Chapter 1'));
+  await waitFor(() => expect(field('First name').value).toBe('Old'));
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
 it('moving another item to the trash leaves the open one editable', async () => {
   const { held } = await heldTrash('Chapter 2');
   expect(typable()).toEqual(ALL_OPEN);
