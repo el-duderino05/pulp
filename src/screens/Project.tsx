@@ -262,6 +262,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     await closeSnapshot();
     const next = await readDocument(pid, id);
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
+    editorRef.current?.lock(true); // saved for the last time: it takes no typing until the new one replaces it
     setSaveError(null);
     setSaveState('saved');
     setInfo(null);
@@ -369,14 +370,32 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'project.trash', label: 'command.trash', enabled: can(() => true),
         run: withSel(async (f) => {
           if (!(await leaveDocument())) return;
-          await trashNode(pid, f.node.id);
+          const hasOpen = !!find([f.node], live.current.openId);
+          if (hasOpen) editorRef.current?.lock(true);
+          try {
+            await trashNode(pid, f.node.id);
+          } catch (e) {
+            if (hasOpen) editorRef.current?.lock(false);
+            throw e;
+          }
+          if (hasOpen) { // gone, even if the refresh fails: never leave it on screen, locked or not
+            setOpenId(null);
+            setDoc(null);
+            live.current.openId = null;
+          }
           await refresh();
         }),
       }),
       registerCommand({
         id: 'project.showTrash', label: 'library.trash',
         // The pane stays empty until the refresh on return re-reads the document, so a stale editor never exists.
-        run: () => act(async () => { if (await leaveDocument()) { titleFocus.current = null; setDoc(null); setView('trash'); } }),
+        run: () => act(async () => {
+          if (!(await leaveDocument())) return;
+          editorRef.current?.lock(true); // until the redraw removes it
+          titleFocus.current = null;
+          setDoc(null);
+          setView('trash');
+        }),
       }),
       registerCommand({
         id: 'nav.library', label: 'project.back',

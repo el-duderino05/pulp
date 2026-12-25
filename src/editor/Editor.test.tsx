@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import type { Editor as TiptapEditor } from '@tiptap/core';
+import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Project from '../screens/Project';
 import type { OpenedProject, TreeNode } from '../app/core';
@@ -375,4 +376,22 @@ it('a refused Add section says why, without an Undo', async () => {
   expect(screen.getByRole('status').textContent).toBe(t('profile.addLocks'));
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   expect(text()).toBe('## A\n\n```\nfoo\n');
+});
+
+it('lock makes the title, the details and the body read-only at once, not at the next redraw', () => {
+  mock();
+  const handle = createRef<EditorHandle>();
+  const facts = { names: { first: 'Ana', surname: null, full: null, other: [] }, fields: [{ label: 'Age', value: '' }], editable: true };
+  render(<Editor ref={handle} project="p1" id="d1" doc={{ title: 'Ana', body: 'Hello', itemType: 'profile', profileKind: 'character', facts }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} />);
+  const taking = () => [
+    ...['Title', 'First name', 'Other names', 'Age'].map((name) => !(screen.getByRole('textbox', { name }) as HTMLInputElement).readOnly),
+    document.querySelector('.ProseMirror')!.getAttribute('contenteditable') === 'true',
+  ];
+  act(() => { // React holds back ordinary redraws until this returns
+    handle.current!.lock(true);
+    expect(taking()).toEqual([false, false, false, false, false]);
+    expect(handle.current!.locked()).toBe(true);
+    handle.current!.lock(false);
+    expect(taking()).toEqual([true, true, true, true, true]);
+  });
 });

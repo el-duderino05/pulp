@@ -3,7 +3,7 @@ import type { Editor as TiptapEditor } from '@tiptap/core';
 import { Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { saveDocument, type DocumentView } from '../app/core';
 import { itemLook } from '../components/itemLook';
 import ContextMenu from '../components/ContextMenu';
@@ -129,7 +129,10 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     renameTitle: (title) => titleRef.current?.rename(title),
     focus: () => { editor?.commands.focus(); },
     dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
-    lock: (on) => { setLocked(on); setMenu(null); editor?.setEditable(!on); },
+    lock: (on) => {
+      flushSync(() => { setLocked(on); setMenu(null); }); // now: the title and details must not take typing until the next redraw
+      editor?.setEditable(!on);
+    },
     locked: () => !editor?.isEditable,
   }), [editor]);
 

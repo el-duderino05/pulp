@@ -1649,3 +1649,86 @@ it('a slash in a name reaches rename_node unchanged', async () => {
   await flushByClosing();
   expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana/Bea');
 });
+
+// --- Nothing typed while an item leaves the screen is dropped ---
+
+// Which parts of the item on screen take typing: title, details, body.
+const typable = () => ({
+  title: !field('Title').readOnly,
+  details: screen.queryByRole('textbox', { name: 'Occupation' }) ? !field('Occupation').readOnly : null,
+  body: prose().getAttribute('contenteditable') === 'true',
+});
+const ALL_OPEN = { title: true, details: true, body: true };
+const ALL_LOCKED = { title: false, details: false, body: false };
+
+// The boxes on screen now that become read-only before they go.
+function watchLocks() {
+  const boxes = { title: field('Title'), details: field('Occupation'), body: prose() };
+  const seen = new Set<string>();
+  const note = (records: MutationRecord[]) => records.forEach((r) => {
+    const el = r.target as HTMLElement;
+    const locked = el.hasAttribute('readonly') || el.getAttribute('contenteditable') === 'false';
+    for (const [name, box] of Object.entries(boxes)) if (box === el && locked) seen.add(name);
+  });
+  const watcher = new MutationObserver(note);
+  Object.values(boxes).forEach((b) => watcher.observe(b, { attributes: true }));
+  return () => { note(watcher.takeRecords()); watcher.disconnect(); return [...seen].sort(); };
+}
+
+it('opening another item locks the whole old one before it is replaced', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const locked = watchLocks();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(locked()).toEqual(['body', 'details', 'title']);
+  expect(typable()).toEqual({ title: true, details: null, body: true });
+});
+
+it('opening the project trash locks the whole item before it goes; coming back it takes typing', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const locked = watchLocks();
+  await act(async () => { await runCommand('project.showTrash'); });
+  expect(locked()).toEqual(['body', 'details', 'title']);
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await screen.findByRole('heading', { name: 'Mine' });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+// trash_node waits until the test lets it end.
+async function heldTrash(name: string, over: Record<string, (args: any) => unknown> = {}) {
+  const held = { done: () => {}, fail: (_e: unknown) => {} };
+  const ctx = await setupProfile({ trash_node: () => new Promise((r, j) => { held.done = () => r('e1'); held.fail = j; }), ...over }, 'Ana', 'Mine');
+  item(name).focus();
+  await ctx.user.keyboard('{Delete}');
+  await waitFor(() => expect(sent(ctx.calls, 'trash_node')).toHaveLength(1));
+  return { ...ctx, held };
+}
+
+for (const name of ['Chapter 1', 'Manuscript']) {
+  it(`moving the open item to the trash (${name}) locks it; a failure gives it back`, async () => {
+    const { calls, user, held } = await heldTrash(name);
+    expect(typable()).toEqual(ALL_LOCKED);
+    await act(async () => { held.fail({ code: 'Locked', detail: '' }); });
+    expect((await screen.findByRole('alert')).textContent).toContain(t('error.Locked'));
+    expect(typable()).toEqual(ALL_OPEN);
+    await user.type(field('Occupation'), 'Keeper');
+    await user.click(item('Chapter 2'));
+    await screen.findByRole('heading', { name: 'Title d2' });
+    expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  });
+}
+
+it('moving another item to the trash leaves the open one editable', async () => {
+  const { held } = await heldTrash('Chapter 2');
+  expect(typable()).toEqual(ALL_OPEN);
+  await act(async () => { held.done(); });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+it('a trashed item goes from the screen even when the tree cannot be read again', async () => {
+  const { held } = await heldTrash('Chapter 1', { project_tree: () => Promise.reject({ code: 'Locked', detail: '' }) });
+  await act(async () => { held.done(); });
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.Locked'));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
+});
