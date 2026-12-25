@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
   renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
@@ -100,6 +101,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const focusFirst = useRef(true); // opening a project puts the cursor in its first document, once
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
+  // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
+  const [quitting, setQuitting] = useState(false);
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -432,21 +435,20 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       let saved = false;
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
       if (stopForLostTitle()) return; // its banner is showing; closing again quits
-      if (!saved) {
-        if (!quitAnyway.current) {
-          quitAnyway.current = true;
-          setError(t('editor.closeBlocked'));
-          return;
-        }
-      } else {
+      if (!saved && !quitAnyway.current) {
+        quitAnyway.current = true;
+        setError(t('editor.closeBlocked'));
+        return;
+      }
+      flushSync(() => setQuitting(true)); // before any wait, so nothing is typed after the last save check
+      if (saved) {
         quitAnyway.current = false;
-        editorRef.current?.lock(true);
         await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
       }
       try {
         await getCurrentWindow().destroy();
       } catch (e) {
-        editorRef.current?.lock(false);
+        setQuitting(false);
         setError(friendlyMessage(e));
       }
     };
@@ -642,7 +644,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           )}
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
-              onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId}
+              onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId} closing={quitting}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
               onReady={focusFirst.current ? (ed) => {
                 focusFirst.current = false;

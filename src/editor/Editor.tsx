@@ -2,7 +2,7 @@
 import type { Editor as TiptapEditor } from '@tiptap/core';
 import { Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { saveDocument, type DocumentView } from '../app/core';
 import { itemLook } from '../components/itemLook';
@@ -39,14 +39,16 @@ type Props = {
   onReady?: (e: TiptapEditor) => void;
   onRename: (title: string) => Promise<void>;
   focusTitle?: boolean; // a note or profile just made
+  closing?: boolean; // the window is going: read-only whatever `lock` says, even for an item drawn meanwhile
 };
 
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
   const titleRef = useRef<TitleHandle>(null);
-  const [locked, setLocked] = useState(false);
+  const [held, setHeld] = useState(false); // by `lock`
+  const locked = held || closing;
   const saver = useRef<Autosaver | null>(null);
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
@@ -130,11 +132,15 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     focus: () => { editor?.commands.focus(); },
     dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
     lock: (on) => {
-      flushSync(() => { setLocked(on); setMenu(null); }); // now: the title and details must not take typing until the next redraw
-      editor?.setEditable(!on);
+      flushSync(() => { setHeld(on); setMenu(null); }); // now: nothing may take typing until the next redraw
     },
-    locked: () => !editor?.isEditable,
-  }), [editor]);
+    locked: () => held, // not `closing`: what is on screen is still the newest text
+  }), [editor, held]);
+
+  // Before the browser paints, and inside the flushSync of whoever locks.
+  useLayoutEffect(() => {
+    if (editor && editor.isEditable === locked) editor.setEditable(!locked);
+  }, [editor, locked]);
 
   const toBody = () => {
     if (!editor) return;
@@ -209,7 +215,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
       )}
       <div ref={wrap} className={profile ? 'editor-wrap profile-body' : 'editor-wrap'}>
         <EditorContent editor={editor} className="editor-body" />
-        {menu && (
+        {menu && !locked && (
           <div ref={menuAnchor} className="section-anchor" style={{ top: menu.top, right: menu.right }}>
             <ContextMenu items={menuItems()} onClose={closeMenu} />
           </div>

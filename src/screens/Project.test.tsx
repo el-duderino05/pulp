@@ -1732,3 +1732,162 @@ it('a trashed item goes from the screen even when the tree cannot be read again'
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
 });
+
+// --- Closing the window while another item is on its way to the screen ---
+
+// The window is asked to close; done() says whether the close has finished.
+async function startClose() {
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  let finished = false;
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }).then(() => { finished = true; }); });
+  return { closing, done: () => finished };
+}
+// destroy() waits, as the real window may live on for a moment.
+function heldDestroy() {
+  const held = { fail: () => {} };
+  win.destroy.mockImplementation(() => new Promise<void>((_, j) => { held.fail = () => j({ code: 'Locked', detail: '' }); }));
+  return held;
+}
+const D2_LOCKED = { title: false, details: null, body: false };
+const D2_OPEN = { title: true, details: null, body: true };
+
+// d1 is on screen and d2's text waits until ready().
+async function openingD2(over: Record<string, (args: any) => unknown> = {}) {
+  const held = { ready: () => {} };
+  const ctx = await setupProfile({
+    read_document: (a) => (a.id === 'd1' ? profile('Mine', 'Ana')
+      : new Promise((r) => { held.ready = () => r({ title: 'Title d2', body: 'Body of d2' }); })),
+    ...over,
+  }, 'Ana', 'Mine');
+  await ctx.user.click(item('Chapter 2'));
+  await waitFor(() => expect(sent(ctx.calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+  return { ...ctx, ready: () => act(async () => { held.ready(); }) };
+}
+
+async function carriesOnInD2(calls: { cmd: string; args: any }[], user: ReturnType<typeof userEvent.setup>) {
+  expect(screen.getByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(typable()).toEqual(D2_OPEN);
+  await user.click(prose());
+  await user.keyboard('x');
+  win.destroy.mockImplementation(async () => {});
+  await flushByClosing();
+  const last = sent(calls, 'save_document').slice(-1)[0].args;
+  expect(last.id).toBe('d2');
+  expect(last.body).toContain('x');
+}
+
+it('an item that arrives while the window closes takes no typing; if the window stays, it does', async () => {
+  const destroy = heldDestroy();
+  const { calls, user, ready } = await openingD2();
+  const { closing } = await startClose();
+  expect(win.destroy).toHaveBeenCalledTimes(1); // a read that never ends does not hold the close
+  expect(typable()).toEqual(ALL_LOCKED);
+  await ready();
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  await carriesOnInD2(calls, user);
+});
+
+it('an item opened after the close began takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  const { calls, user } = await setupProfile({}, 'Ana', 'Mine');
+  const { closing } = await startClose();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  await carriesOnInD2(calls, user);
+});
+
+it('an item that arrives during the closing snapshot takes no typing', async () => {
+  const snapshots: (() => void)[] = [];
+  const { user, ready } = await openingD2({ take_snapshot: () => new Promise<void>((r) => { snapshots.push(r); }) });
+  await user.type(field('Occupation'), 'Keeper'); // while d2 loads, so the close has something to snapshot
+  const { closing } = await startClose();
+  await waitFor(() => expect(snapshots).toHaveLength(1));
+  await ready();
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(win.destroy).not.toHaveBeenCalled();
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { snapshots[0](); await closing; });
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(typable()).toEqual(D2_LOCKED);
+});
+
+it('a note made while the window closes takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  const { calls, user } = await setup();
+  const { closing } = await startClose();
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(D2_OPEN);
+  expect(sent(calls, 'create_note')).toHaveLength(1);
+});
+
+it('a restore that ends while the window closes takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  let restored!: () => void;
+  const { user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => new Promise<void>((r) => { restored = r; }),
+  }, 'Ana', 'Mine');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await waitFor(() => expect(restored).toBeTruthy());
+  const { closing } = await startClose();
+  await act(async () => { restored(); });
+  await screen.findByText(t('snapshot.restored'));
+  expect(typable()).toEqual(ALL_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+it('a close that fails does not unlock an item being moved to the trash, nor the other way round', async () => {
+  const destroy = heldDestroy();
+  const { held } = await heldTrash('Chapter 1');
+  const first = await startClose();
+  await act(async () => { destroy.fail(); await first.closing; });
+  expect(typable()).toEqual(ALL_LOCKED); // still on its way to the trash
+  const second = await startClose();
+  await act(async () => { held.fail({ code: 'Locked', detail: '' }); });
+  expect(typable()).toEqual(ALL_LOCKED); // the window is still going
+  await act(async () => { destroy.fail(); await second.closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+for (const [what, over] of [
+  ['a failed save', { save_profile_facts: () => Promise.reject({ code: 'Locked', detail: '' }) }],
+  ['a lost title', { rename_node: () => Promise.reject({ code: 'Locked', detail: '' }) }],
+] as const) {
+  it(`a close stopped by ${what} while another item opens leaves the item on screen editable`, async () => {
+    const { ready } = await openingD2(over);
+    fireEvent.change(field(what === 'a lost title' ? 'Title' : 'Occupation'), { target: { value: 'Keeper' } });
+    const { done } = await startClose();
+    await waitFor(() => expect(done()).toBe(true));
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(typable()).toEqual(ALL_OPEN);
+    await ready();
+    await settle();
+    // Unsaved details keep d1 on screen; a title that was refused does not.
+    expect(typable()).toEqual(what === 'a lost title' ? D2_OPEN : ALL_OPEN);
+    if (what === 'a failed save') expect(field('Occupation').value).toBe('Keeper');
+  });
+}
+
+it('quitting anyway after a failed save takes no more typing, and gives the item back if the window stays', async () => {
+  const destroy = heldDestroy();
+  const { user } = await setupProfile({ save_profile_facts: () => Promise.reject({ code: 'Locked', detail: '' }) }, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  await flushByClosing();
+  expect(typable()).toEqual(ALL_OPEN);
+  const { closing } = await startClose();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(typable()).toEqual(ALL_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+  expect(field('Occupation').value).toBe('Keeper');
+});
