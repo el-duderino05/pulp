@@ -352,3 +352,39 @@ fn a_body_save_keeps_read_only_facts() {
     assert_eq!(item.header.extra["fields"], before.extra["fields"]);
     assert_eq!(item.body, "## About\n\nText.\n");
 }
+
+/// U+1FEF becomes a backtick once tidied, which YAML can't start a plain value with.
+#[test]
+fn a_greek_accent_in_a_detail_or_name_never_breaks_the_profile() {
+    let (_d, mut p) = setup();
+    let characters = folder(&p, "characters");
+    let id = p
+        .create_profile(&characters, "Ana", ProfileKind::Character)
+        .unwrap();
+    for c in ['\u{37e}', '\u{1fef}', '\u{212a}'] {
+        let tidy = pulp_core::text::normalize_text(&c.to_string());
+        for (raw, want) in [
+            (format!("{c}ab"), format!("{tidy}ab")),
+            (format!("a{c}b"), format!("a{tidy}b")),
+            (format!("ab{c}"), format!("ab{tidy}")),
+        ] {
+            let names = |s: &str| ProfileNames {
+                first: Some(s.into()),
+                surname: Some(s.into()),
+                full: Some(s.into()),
+                other: vec![s.into(), "Nina".into()],
+            };
+            p.save_profile_facts(
+                &id,
+                Some(&names(&raw)),
+                &[field(&raw, "x"), field("y", &raw)],
+            )
+            .unwrap();
+            p.save_body(&id, "Text.\n").unwrap(); // later saves still work
+            let facts = profile_facts(&p.read_item(&id).unwrap().header);
+            assert_eq!(facts.names, Some(names(&want)));
+            assert_eq!(facts.fields, vec![field(&want, "x"), field("y", &want)]);
+            assert!(facts.editable);
+        }
+    }
+}

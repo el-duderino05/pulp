@@ -2,9 +2,10 @@
 use chrono::{SecondsFormat, Utc};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
+use serde_norway::{Mapping, Value};
 
 use crate::id::Id;
-use crate::text::normalize_text;
+use crate::text::{lf_line_endings, nfc, normalize_text};
 use crate::version::{FORMAT_VERSION, READER_VERSION};
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -132,6 +133,28 @@ impl ItemHeader {
         }
     }
 
+    /// The header with every text value and unknown key in NFC. A `\r` written
+    /// as an escape in a value is kept.
+    /// Fails when two keys would become the same one, so neither is lost.
+    fn tidied(&self) -> Result<ItemHeader, HeaderError> {
+        let mut extra = IndexMap::new();
+        for (key, value) in &self.extra {
+            let key = nfc(key);
+            if extra.insert(key.clone(), tidy_value(value)?).is_some() {
+                return Err(same_key(&key));
+            }
+        }
+        Ok(ItemHeader {
+            title: nfc(&self.title),
+            status: self.status.as_deref().map(nfc),
+            labels: self.labels.iter().map(|l| nfc(l)).collect(),
+            synopsis: nfc(&self.synopsis),
+            created: nfc(&self.created),
+            extra,
+            ..self.clone()
+        })
+    }
+
     pub fn new_note(title: &str) -> ItemHeader {
         ItemHeader {
             item_type: ItemType::Note,
@@ -172,13 +195,43 @@ pub struct ItemFile {
     pub body: String,
 }
 
+fn same_key(key: &str) -> HeaderError {
+    HeaderError::Invalid(format!("two keys are both read as {key:?}"))
+}
+
+fn tidy_value(value: &Value) -> Result<Value, HeaderError> {
+    Ok(match value {
+        Value::String(s) => Value::String(nfc(s)),
+        Value::Sequence(items) => {
+            Value::Sequence(items.iter().map(tidy_value).collect::<Result<_, _>>()?)
+        }
+        Value::Mapping(map) => {
+            let mut out = Mapping::new();
+            for (key, value) in map {
+                let key = tidy_value(key)?;
+                if out.insert(key.clone(), tidy_value(value)?).is_some() {
+                    return Err(same_key(key.as_str().unwrap_or("the same value")));
+                }
+            }
+            Value::Mapping(out)
+        }
+        Value::Tagged(tagged) => {
+            let mut tagged = tagged.clone();
+            tagged.value = tidy_value(&tagged.value)?;
+            Value::Tagged(tagged)
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => value.clone(),
+    })
+}
+
 /// Splits a Markdown file into its YAML header and body.
 ///
 /// Text without an opening and a closing `---` line is `Missing`. A header
 /// that cannot be read (including a future `type` or `kind`) is `Invalid`,
 /// and the caller must then leave the file alone.
 pub fn parse_markdown_item(text: &str) -> Result<ItemFile, HeaderError> {
-    let text = normalize_text(text.strip_prefix('\u{feff}').unwrap_or(text));
+    // Only line endings here: NFC can turn text into YAML syntax, so values are tidied once read.
+    let text = lf_line_endings(text.strip_prefix('\u{feff}').unwrap_or(text));
     let rest = text.strip_prefix("---\n").ok_or(HeaderError::Missing)?;
 
     let mut offset = 0;
@@ -195,17 +248,20 @@ pub fn parse_markdown_item(text: &str) -> Result<ItemFile, HeaderError> {
     let header: ItemHeader = serde_norway::from_str(&rest[..yaml_end])
         .map_err(|e| HeaderError::Invalid(e.to_string()))?;
     Ok(ItemFile {
-        header,
-        body: rest[body_start..].to_string(),
+        header: header.tidied()?,
+        body: normalize_text(&rest[body_start..]),
     })
 }
 
 /// Writes `---`, the YAML header, `---`, then the body, as NFC text with LF
-/// line endings.
+/// line endings. The header is tidied before it becomes YAML, never after:
+/// NFC can turn text into YAML syntax.
 pub fn render_markdown_item(file: &ItemFile) -> String {
-    let yaml =
-        serde_norway::to_string(&file.header).expect("an item header always serialises to YAML");
-    normalize_text(&format!("---\n{yaml}---\n{}", file.body))
+    // A header read from a file never has two keys that tidy to one. If one made
+    // in memory does, it is written as it is, so that neither key is lost.
+    let header = file.header.tidied().unwrap_or_else(|_| file.header.clone());
+    let yaml = serde_norway::to_string(&header).expect("an item header always serialises to YAML");
+    format!("---\n{yaml}---\n{}", normalize_text(&file.body))
 }
 
 #[cfg(test)]
