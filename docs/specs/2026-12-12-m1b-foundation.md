@@ -113,6 +113,13 @@ From Plan 1, `create_project` adds three tree folders after Manuscript: **Charac
 
 Device settings (theme, high contrast, link trigger) live in per-device app data as `device.json`; Library settings (personal dictionary, asset copy/move default, "remember for this file type") go in `library.json`'s `settings` object; the project dictionary and spell-check language go in the manifest's `settings` object. Formats are fixed in the plan that first uses them, following master §19.
 
+### 3.6 Keeping what other apps wrote
+
+Decided by Gonçalo on 2026-12-25:
+
+- **Blocks that were never closed** (not built yet, its own task after Plan 1): when a writer types after a block that was never closed (a code block or hidden comment from another app), Pulp adds the missing closing mark, so the new text stays editable. Files nobody types in that place stay untouched.
+- **Headers on a text-only save** (not built yet, its own task after Plan 1): when only the text of an item changes, saving leaves the header exactly as it was written, including comments and unquoted numbers. Title and details edits may still rewrite it.
+
 ---
 
 ## 4. The project index (Plan 2)

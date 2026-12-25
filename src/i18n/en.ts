@@ -68,7 +68,7 @@ export const en = {
   'profile.empty': 'Empty',
   'profile.moveLocks': 'A section ends with a code block or hidden comment that was never closed. Moving this one here would lock the sections after it.',
   'profile.addLocks': 'The last section ends with a code block or hidden comment that was never closed. A new section after it would be locked.',
-  'profile.factsReadOnly': "These details are kept as they are. Pulp can't edit them because they aren't written in a form it knows.",
+  'profile.factsReadOnly': "You can't change these details in Pulp, because they aren't written in a form it knows.",
   'library.title': 'Your projects',
   'library.heading': 'Library',
   'library.inSync': 'in {sync}',
