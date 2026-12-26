@@ -120,7 +120,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setError(friendlyMessage(e));
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      // Now, with all the action changed: Back or the trash must find the new item to lock, not the one it replaces.
+      flushSync(() => setBusy(false));
     }
   }, []);
 
@@ -182,8 +183,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const leaveDocument = async (commitTitle = true) => {
     if (commitTitle) editorRef.current?.commitTitle();
     for (;;) {
-      await renaming.current;
-      const seen = renaming.current;
+      const seen = renaming.current; // before the wait: a title committed during it means another round
+      await seen;
       if (!((await editorRef.current?.flush()) ?? true)) return false;
       // Saving a character's names can start a rename, and typing can land while one runs: take it in and go round again.
       // A failed rename has rolled its title back, so it is not sent again.
@@ -406,16 +407,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         run: () => act(async () => {
           if (!(await leaveDocument()) || stopForLostTitle()) return;
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
+          const wasLocked = editorRef.current?.locked(); // as in project.trash
           editorRef.current?.lock(true);
           try {
             if (!backSnapshotFailed.current && !(await closeSnapshot())) {
               backSnapshotFailed.current = true;
-              editorRef.current?.lock(false);
+              if (!wasLocked) editorRef.current?.lock(false);
               return;
             }
             await closeProject(pid);
           } catch (e) {
-            editorRef.current?.lock(false);
+            if (!wasLocked) editorRef.current?.lock(false);
             throw e;
           }
           onBack();
@@ -485,11 +487,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     void act(async () => {
       const id = live.current.openId;
       if (!id || !(await leaveDocument())) return;
+      const wasLocked = editorRef.current?.locked(); // as in project.trash
       editorRef.current?.lock(true);
       try {
         await restoreSnapshot(pid, id, snapshot);
       } catch (e) {
-        editorRef.current?.lock(false);
+        if (!wasLocked) editorRef.current?.lock(false);
         throw e;
       }
       // If this read fails the editor stays locked: it still holds the pre-restore text. Reopening reloads it.
