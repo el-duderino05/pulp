@@ -54,8 +54,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
   const factsRef = useRef<FactsHandle>(null);
-  // The notice at the bottom: something removed, with its undo, or why something was refused.
-  const [removal, setRemoval] = useState<{ n: number; message: string; undo?: () => void } | null>(null);
+  const [removal, setRemoval] = useState<{ n: number; message: string; undo: () => void } | null>(null);
   const removals = useRef(0);
   const sheet = useRef<HTMLElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
@@ -181,16 +180,10 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
       editor.view.focus(); // so Ctrl+Z is the editor's
       setRemoval({ n: ++removals.current, message: t('profile.sectionRemoved'), undo: () => { editor.view.focus(); editor.commands.undo(); } });
     });
-    const last = sectionRanges(editor.state.doc).length - 1;
-    // Off at the ends, and where the move would lock sections: that one says why.
-    const way = (by: -1 | 1, end: boolean) => {
-      const refused = !end && !editor.can().moveSection(i, by);
-      return { disabled: end || refused, title: refused ? t('profile.moveLocks') : undefined, onSelect: move(by) };
-    };
     return [
       { label: t('profile.renameSection'), icon: <PencilIcon />, onSelect: rename },
-      { label: t('profile.sectionUp'), icon: <ArrowUpIcon />, hint: t('profile.sectionUpKey'), ...way(-1, i === 0) },
-      { label: t('profile.sectionDown'), icon: <ArrowDownIcon />, hint: t('profile.sectionDownKey'), ...way(1, i === last) },
+      { label: t('profile.sectionUp'), icon: <ArrowUpIcon />, hint: t('profile.sectionUpKey'), disabled: i === 0, onSelect: move(-1) },
+      { label: t('profile.sectionDown'), icon: <ArrowDownIcon />, hint: t('profile.sectionDownKey'), disabled: i === sectionRanges(editor.state.doc).length - 1, onSelect: move(1) },
       { label: t('profile.removeSection'), icon: <TrashIcon />, onSelect: remove },
     ];
   };
@@ -222,10 +215,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
         )}
       </div>
       {profile && editor && (
-        <button type="button" className="back add-section" disabled={locked} onClick={() => {
-          if (editor.commands.addSection(t('profile.newSection'))) editor.view.focus();
-          else setRemoval({ n: ++removals.current, message: t('profile.addLocks') });
-        }}>
+        <button type="button" className="back add-section" disabled={locked} onClick={() => { editor.commands.addSection(t('profile.newSection')); editor.view.focus(); }}>
           <PlusIcon />{t('profile.addSection')}
         </button>
       )}
