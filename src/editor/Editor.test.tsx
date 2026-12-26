@@ -8,7 +8,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Project from '../screens/Project';
 import type { OpenedProject, TreeNode } from '../app/core';
 import { normalizeDoc, serializeBody } from '../markdown';
-import { t } from '../i18n/en';
 import Editor, { type EditorHandle } from './Editor';
 import { pruneEmptySections } from './sections';
 
@@ -357,25 +356,16 @@ it('notes get no section controls', async () => {
   expect(text()).toBe(TWO);
 });
 
-it('a move that would lock sections is disabled and says why', async () => {
+it('sections move and are added after a block that was never closed, which is then closed', async () => {
   const user = userEvent.setup();
-  mountProfile('## A\n\nx\n\n## B\n\n```\nfoo\n');
-  await user.click(await menuButton('A'));
-  expect(item('Move down').disabled).toBe(true);
-  expect(item('Move down').title).toBe(t('profile.moveLocks'));
-  await user.keyboard('{Escape}');
-  await user.click(await menuButton('B'));
-  expect(item('Move up').disabled).toBe(true);
-  expect(item('Move up').title).toBe(t('profile.moveLocks'));
-});
-
-it('a refused Add section says why, without an Undo', async () => {
-  const user = userEvent.setup();
-  const { text } = mountProfile('## A\n\n```\nfoo\n');
+  const { text, handle, calls } = mountProfile('## A\n\n```\nfoo\n\n');
   await user.click(await screen.findByRole('button', { name: 'Add section' }));
-  expect(screen.getByRole('status').textContent).toBe(t('profile.addLocks'));
-  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
-  expect(text()).toBe('## A\n\n```\nfoo\n');
+  await act(() => handle.current!.flush());
+  expect(sent(calls, 'save_document')[0].args.body).toBe('## A\n\n```\nfoo\n```\n\n## New section\n');
+  await user.click(await menuButton('A'));
+  expect(item('Move down').disabled).toBe(false);
+  await user.click(item('Move down'));
+  expect(text()).toBe('## New section\n\n## A\n\n```\nfoo\n');
 });
 
 it('lock makes the title, the details and the body read-only at once, not at the next redraw', () => {

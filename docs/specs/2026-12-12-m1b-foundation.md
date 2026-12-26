@@ -117,8 +117,12 @@ Device settings (theme, high contrast, link trigger) live in per-device app data
 
 Decided by Gonçalo on 2026-12-25:
 
-- **Blocks that were never closed** (not built yet, its own task after Plan 1): when a writer types after a block that was never closed (a code block or hidden comment from another app), Pulp adds the missing closing mark, so the new text stays editable. Files nobody types in that place stay untouched.
-- **Headers on a text-only save** (not built yet, its own task after Plan 1): when only the text of an item changes, saving leaves the header exactly as it was written, including comments and unquoted numbers. Title and details edits may still rewrite it.
+- **Blocks that were never closed** (built, 2026-12-26): when a writer types after a block that was never closed (a code block or hidden comment from another app), Pulp adds the missing closing mark, so the new text stays editable. Files nobody types in that place stay untouched.
+  - Details chosen while building, not part of the decision above:
+    - The mark is added only when the file is written (Pulp Markdown §8), so undoing the typing also takes the mark away.
+    - Empty lines alone don't count as typing: they are not saved after such a block, and the block stays as it was.
+    - Moving a section after such a block, or adding one there, closes it too. Plan 1 refused both; that refusal is gone.
+- **Headers on a text-only save** (built 2026-12-26): when only the text of an item changes, saving leaves the header exactly as it was written, including comments, quoting, unquoted numbers, line endings and accents. The text itself is still saved as NFC with LF line endings. Title and details edits still rewrite the header, and so does giving a copied file its own ID.
 
 ---
 

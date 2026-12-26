@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-import MarkdownIt from 'markdown-it';
+import MarkdownIt, { type Token } from 'markdown-it';
 import { MARK_ORDER, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
 import { normalizeDoc } from './normalize';
 
-const { isPunctChar, isMdAsciiPunct, isWhiteSpace } = new MarkdownIt().utils;
+/** Finds where blocks start and end, as Pulp's reader does; the text inside them doesn't matter here. */
+const md = new MarkdownIt({ html: true });
+md.core.ruler.disable('inline');
+const { isPunctChar, isMdAsciiPunct, isWhiteSpace } = md.utils;
 
 /**
  * One piece of a rendered line of inline text.
@@ -366,13 +369,50 @@ function blockSequenceLines(blocks: PulpNode[], separator: string): string[] {
   return blockSequenceStrings(blocks).join(separator).split('\n');
 }
 
-/** One canonical string per top-level block, without a trailing new line. */
+const isEmptyParagraph = (n: PulpNode): boolean => n.type === 'paragraph' && (n.content ?? []).length === 0;
+
+/** The line that closes a code fence or HTML block: only these can run on past a blank line. */
+function closingLine({ type, markup, content }: Token): string {
+  if (type === 'fence') return markup;
+  const html = content.trimStart();
+  const tag = /^<(script|pre|style|textarea)/i.exec(html);
+  if (tag) return `</${tag[1]}>`;
+  if (html.startsWith('<!--')) return '-->';
+  if (html.startsWith('<?')) return '?>';
+  return html.startsWith('<![CDATA[') ? ']]>' : '>';
+}
+
+/**
+ * §8: closes each block from another app that was never closed and now has something after it, which it would
+ * take in when the file is read back. Read whole, because a list above may already end such a block, and a mark
+ * there would open a new one. When only empty paragraphs follow, they are left out and the block stays as it was.
+ */
+function closeUnclosed(blocks: PulpNode[], written: string[]): string[] {
+  let from = 0; // blocks before this one are settled
+  while (blocks.slice(from, -1).some((b) => b.type === 'rawBlock')) {
+    const ends: number[] = []; // the line after each block
+    written.forEach((s, i) => ends.push((i > 0 ? ends[i - 1] + 1 : 0) + s.split('\n').length));
+    const blockAt = (line: number): number => ends.findIndex((end) => line < end);
+    const open = md.parse(written.join('\n\n'), {}).find(
+      (tok) => tok.level === 0 && (tok.type === 'fence' || tok.type === 'html_block')
+        && blockAt(tok.map![0]) >= from && tok.map![1] > ends[blockAt(tok.map![0])],
+    );
+    if (!open) break;
+    const at = blockAt(open.map![0]);
+    if (blocks.slice(at + 1).every(isEmptyParagraph)) return written.slice(0, at + 1);
+    written[at] += `\n${closingLine(open)}`;
+    from = at + 1;
+  }
+  return written;
+}
+
+/** One canonical string per top-level block, without a trailing new line. Empty paragraphs `closeUnclosed` leaves out have none. */
 export function serializeBlocks(doc: PulpDoc): string[] {
   const blocks = normalizeDoc(doc).content ?? [];
-  if (blocks.length === 1 && blocks[0].type === 'paragraph' && (blocks[0].content ?? []).length === 0) {
+  if (blocks.length === 1 && isEmptyParagraph(blocks[0])) {
     return [];
   }
-  return blockSequenceStrings(blocks);
+  return closeUnclosed(blocks, blockSequenceStrings(blocks));
 }
 
 /** The Markdown body: blocks separated by one blank line, ending with one new line. */

@@ -219,6 +219,10 @@ An ordered list that starts at 9. Item 10 has two paragraphs, so the list is loo
 - Blocks that would run together if Pulp tidied the blank lines between them are kept as one protected block, blank lines and all. Example: a list ending in an empty item, two blank lines, then another list.
 - Blank lines between blocks are written as exactly one.
 - Example: a table, a code block, `_italic_` and a hard-wrapped paragraph each stay as written.
+- **A block that was never closed** (a code fence, an HTML comment, `<script>`, `<pre>`, `<style>`, `<textarea>`, `<?`, `<![CDATA[` or `<!X`) runs to the end of the file. If the writer puts anything after it, Pulp writes its closing mark on a line of its own, so what follows is not read as part of it.
+  - The mark matches the opening one: the same number of the same fence characters, `-->`, `</script>` and so on.
+  - With nothing after it, the block is written exactly as it was. Empty paragraphs alone are left out, so they don't count.
+  - A never-closed block inside a list or quote ends with that list or quote, so it needs no mark.
 - Two protected blocks that end up next to each other (for example, after the paragraph between them is deleted) may be read back as one protected block. Their text is unchanged.
 
 ```markdown
@@ -262,7 +266,7 @@ For each rule, what the editor has and what is saved (or read back):
 - Pandoc collapses runs of spaces when publishing; Pulp's own files keep them.
 - Pulp writes a new list placed directly after a protected block with `-` or `1.`. If the protected block is a list with that same marker, the two are read back as one protected block. Its text is kept, but the new list is no longer editable.
 - The other way round: a protected list placed directly after an editable list of the same kind may be read back as editable, or may merge with it into one protected block. Its text is unchanged.
-- More generally, any protected block placed directly after an editable list may be read back as part of that list, when it starts with an indent or would otherwise continue the list. Its text is unchanged.
+- More generally, any protected block placed directly after an editable list may be read back as part of that list, when it starts with an indent or would otherwise continue the list. Its text is unchanged, except that a closing mark (§8) may be written after it if the list takes in its opening mark but not its closing one.
 
 One example for each limit, in the same order:
 
