@@ -58,6 +58,106 @@ fn save_body_normalises_text_and_keeps_unknown_header_keys() {
     assert!(out.contains("futureKey: keep me"));
 }
 
+/// A document whose file is `make(id)`, as another app might have left it.
+fn hand_written(
+    make: impl Fn(&str) -> String,
+) -> (
+    tempfile::TempDir,
+    Project<FsStorage>,
+    pulp_core::id::Id,
+    String,
+) {
+    let (d, mut p, ms) = setup();
+    let id = p.create_document(&ms, "Arrival", DocKind::Prose).unwrap();
+    let text = make(id.as_str());
+    std::fs::write(d.path().join("manuscript/arrival.md"), &text).unwrap();
+    (d, p, id, text)
+}
+
+fn on_disk(d: &tempfile::TempDir) -> String {
+    String::from_utf8(std::fs::read(d.path().join("manuscript/arrival.md")).unwrap()).unwrap()
+}
+
+/// Comments, odd quoting and spacing, numbers YAML would respell, unknown keys
+/// between known ones, and decomposed accents (one of them, U+1FEF, becomes a
+/// backtick once tidied, which YAML can't start a plain value with).
+fn odd_header(id: &str) -> String {
+    format!(
+        "---\n# Made by hand\ntitle:   \"Arrival\"   # the first one\nversion: 1.10\nformat: 1\nminReader: 1\n\nid: '{id}'\ntype: document\nkind: prose\nlabels: [ 'a',  \"b\" ]\nsynopsis: >-\n  Folded\n  text\ncafe\u{301}: Joa\u{303}o\naccent: \u{1fef}x\nnested: {{ on: yes, hex: 0x1F }}\ncreated: 2026-11-06T17:00:00Z\n---\n"
+    )
+}
+
+#[test]
+fn save_body_leaves_the_header_exactly_as_written() {
+    type Shape = (&'static str, fn(String) -> String);
+    let shapes: [Shape; 4] = [
+        ("LF", |h| h),
+        ("CRLF", |h| h.replace('\n', "\r\n")),
+        ("CR", |h| h.replace('\n', "\r")),
+        ("BOM", |h| format!("\u{feff}{h}")),
+    ];
+    for (name, shape) in shapes {
+        let (d, mut p, id, text) =
+            hand_written(|id| shape(format!("{}Old text.\n", odd_header(id))));
+        let head = &text[..text.rfind("Old text.").unwrap()];
+        let before = p.read_item(&id).unwrap().header;
+        for body in ["New.\n", "---\ntitle: Not a header\n---\n", "", "Last.\n"] {
+            p.save_body(&id, body).unwrap();
+            assert_eq!(on_disk(&d), format!("{head}{body}"), "{name} {body:?}");
+            let item = p.read_item(&id).unwrap();
+            assert_eq!(item.header, before, "{name}");
+            assert_eq!(item.body, body, "{name}");
+        }
+    }
+}
+
+/// Without a line break after it, the closing line would swallow the text. A
+/// lone CR would join a blank first line to make one CRLF, and lose it.
+#[test]
+fn save_body_never_runs_the_header_into_the_text() {
+    for (end, body, want) in [
+        ("---", "Text.\n", "---\nText.\n"),
+        ("---", "", "---"),
+        ("---\r", "\nText.\n", "---\r\n\nText.\n"),
+        ("---\r", "Text.\n", "---\rText.\n"),
+    ] {
+        let (d, mut p, id, text) =
+            hand_written(|id| format!("{}{end}", odd_header(id).strip_suffix("---\n").unwrap()));
+        let head = text.strip_suffix(end).unwrap();
+        for _ in 0..2 {
+            p.save_body(&id, body).unwrap();
+            assert_eq!(on_disk(&d), format!("{head}{want}"), "{end:?} {body:?}");
+            assert_eq!(p.read_item(&id).unwrap().body, body, "{end:?}");
+        }
+    }
+}
+
+#[test]
+fn save_body_never_writes_to_a_file_it_cannot_read() {
+    let (d, mut p, id, text) = hand_written(|id| format!("{}Text.\n", odd_header(id)));
+    let mut not_utf8 = text.clone().into_bytes();
+    not_utf8.push(0xff);
+    let newer = text.replace("minReader: 1\n", "minReader: 99\n");
+    for bytes in [newer.into_bytes(), not_utf8] {
+        let f = d.path().join("manuscript/arrival.md");
+        std::fs::write(&f, &bytes).unwrap();
+        assert!(p.save_body(&id, "New.\n").is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn a_new_title_still_rewrites_the_header_and_keeps_its_values() {
+    let (d, mut p, id, _) = hand_written(|id| format!("{}Text.\n", odd_header(id)));
+    p.rename_item(&id, "Arrival!").unwrap();
+    let text = on_disk(&d);
+    assert!(text.starts_with("---\nformat: 1\nminReader: 1\n"), "{text}");
+    assert!(text.ends_with("---\nText.\n"), "{text}");
+    let item = p.read_item(&id).unwrap();
+    assert_eq!(item.header.title, "Arrival!");
+    assert_eq!(item.header.extra["caf\u{e9}"], "Jo\u{e3}o");
+}
+
 #[test]
 fn rename_item_renames_file_and_carries_companions() {
     let (d, mut p, ms) = setup();

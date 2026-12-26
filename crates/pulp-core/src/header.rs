@@ -224,33 +224,65 @@ fn tidy_value(value: &Value) -> Result<Value, HeaderError> {
     })
 }
 
+/// The first line of `text`, and where the next one starts. LF, CRLF and a lone
+/// CR all end a line, as in `lf_line_endings`.
+fn first_line(text: &str) -> (&str, usize) {
+    match text.find(['\n', '\r']) {
+        Some(i) if text[i..].starts_with("\r\n") => (&text[..i], i + 2),
+        Some(i) => (&text[..i], i + 1),
+        None => (text, text.len()),
+    }
+}
+
+/// Splits a file, exactly as written, into the YAML between its `---` lines
+/// and the body after them.
+fn split_item(text: &str) -> Result<(&str, &str), HeaderError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (fence, start) = first_line(text);
+    if fence != "---" {
+        return Err(HeaderError::Missing);
+    }
+    let mut at = start;
+    while at < text.len() {
+        let (line, len) = first_line(&text[at..]);
+        if line == "---" {
+            return Ok((&text[start..at], &text[at + len..]));
+        }
+        at += len;
+    }
+    Err(HeaderError::Missing)
+}
+
 /// Splits a Markdown file into its YAML header and body.
 ///
 /// Text without an opening and a closing `---` line is `Missing`. A header
 /// that cannot be read (including a future `type` or `kind`) is `Invalid`,
 /// and the caller must then leave the file alone.
 pub fn parse_markdown_item(text: &str) -> Result<ItemFile, HeaderError> {
+    let (yaml, body) = split_item(text)?;
     // Only line endings here: NFC can turn text into YAML syntax, so values are tidied once read.
-    let text = lf_line_endings(text.strip_prefix('\u{feff}').unwrap_or(text));
-    let rest = text.strip_prefix("---\n").ok_or(HeaderError::Missing)?;
-
-    let mut offset = 0;
-    let mut closing = None;
-    for line in rest.split_inclusive('\n') {
-        if line.trim_end_matches('\n') == "---" {
-            closing = Some((offset, offset + line.len()));
-            break;
-        }
-        offset += line.len();
-    }
-    let (yaml_end, body_start) = closing.ok_or(HeaderError::Missing)?;
-
-    let header: ItemHeader = serde_norway::from_str(&rest[..yaml_end])
+    let header: ItemHeader = serde_norway::from_str(&lf_line_endings(yaml))
         .map_err(|e| HeaderError::Invalid(e.to_string()))?;
     Ok(ItemFile {
         header: header.tidied()?,
-        body: normalize_text(&rest[body_start..]),
+        body: normalize_text(body),
     })
+}
+
+/// `text` with its body replaced by `body`, as NFC text with LF line endings.
+/// Everything up to the body stays exactly as it was written.
+pub(crate) fn replace_body(text: &str, body: &str) -> Result<String, HeaderError> {
+    let (_, old) = split_item(text)?;
+    let mut out = text[..text.len() - old.len()].to_string();
+    let body = normalize_text(body);
+    // The closing line may end the file, or end in a lone CR that would join a
+    // blank first line of the body to make one CRLF.
+    if !out.ends_with('\n') && (body.starts_with('\n') || !out.ends_with('\r') && !body.is_empty())
+    {
+        out.push('\n');
+    }
+    out.push_str(&body);
+    Ok(out)
 }
 
 /// Writes `---`, the YAML header, `---`, then the body, as NFC text with LF
