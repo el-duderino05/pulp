@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 mod device;
 mod error;
+mod index_cmds;
 mod library_cmds;
 mod project_cmds;
 #[cfg(feature = "spell-spike")]
@@ -74,6 +75,13 @@ pub fn run() {
             project_cmds::take_snapshot,
             project_cmds::list_snapshots,
             project_cmds::restore_snapshot,
+            index_cmds::project_entries,
+            index_cmds::search_project,
+            index_cmds::search_item,
+            index_cmds::links_to,
+            index_cmds::project_view,
+            index_cmds::note_opened,
+            index_cmds::set_panel_open,
             #[cfg(feature = "spell-spike")]
             spell_spike::spike_spell_load,
             #[cfg(feature = "spell-spike")]

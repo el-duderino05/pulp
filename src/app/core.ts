@@ -136,3 +136,37 @@ export const takeSnapshot = (project: string, id: string, kind: SnapshotKind) =>
 export const listSnapshots = (project: string, id: string) => invoke<SnapshotRow[]>('list_snapshots', { project, id });
 export const restoreSnapshot = (project: string, id: string, snapshot: string) =>
   invoke<void>('restore_snapshot', { project, id, snapshot });
+
+// Index and device memory
+export type Place = { block: string; nth: number; start: number; end: number };
+export type Hit = { kind: 'detail' | 'heading' | 'body'; text: string; marks: [number, number][]; place: Place | null };
+export type ItemHits = { id: string; titleMarks: [number, number][]; hitCount: number; hits: Hit[] };
+export type Entry = { id: string; names: string[]; headings: Place[] };
+
+// The core sends each block's text once; `place.block` indexes into `blocks`.
+type SentHit = Omit<Hit, 'place'> & { place: (Omit<Place, 'block'> & { block: number }) | null };
+type SentItemHits = Omit<ItemHits, 'hits'> & { hits: SentHit[]; blocks: string[] };
+type SentEntry = Omit<Entry, 'headings'> & { headings: { text: string; nth: number }[] };
+
+const withBlocks = ({ blocks, hits, ...item }: SentItemHits): ItemHits => ({
+  ...item,
+  hits: hits.map((hit) => ({ ...hit, place: hit.place && { ...hit.place, block: blocks[hit.place.block] } })),
+});
+
+export const projectEntries = async (project: string): Promise<Entry[]> =>
+  (await invoke<SentEntry[]>('project_entries', { project })).map((entry) => ({
+    ...entry,
+    headings: entry.headings.map(({ text, nth }) => ({ block: text, nth, start: 0, end: 0 })),
+  }));
+export const searchProject = async (project: string, query: string) =>
+  (await invoke<SentItemHits[]>('search_project', { project, query })).map(withBlocks);
+export const searchItem = async (project: string, query: string, id: string) => {
+  const found = await invoke<SentItemHits | null>('search_item', { project, query, id });
+  return found && withBlocks(found);
+};
+export const linksTo = async (project: string, id: string) =>
+  (await invoke<SentItemHits[]>('links_to', { project, id })).map(withBlocks);
+export const projectView = (project: string) =>
+  invoke<{ panelOpen: boolean; recent: string[] }>('project_view', { project });
+export const noteOpened = (project: string, id: string) => invoke<void>('note_opened', { project, id });
+export const setPanelOpen = (project: string, open: boolean) => invoke<void>('set_panel_open', { project, open });
