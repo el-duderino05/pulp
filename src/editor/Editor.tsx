@@ -15,7 +15,7 @@ import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
 import LinkCard from './LinkCard';
-import { linksChanged, openCard, PulpLinks, type LinkHost } from './links';
+import { closeCard, linksChanged, openCard, PulpLinks, type LinkHost } from './links';
 import ProfileFacts, { type FactsHandle } from './ProfileFacts';
 import { nextTitle } from './profileTitle';
 import { ProfileSections, pruneEmptySections, sectionRanges } from './sections';
@@ -148,7 +148,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
 
   // Before the browser paints, and inside the flushSync of whoever locks.
   useLayoutEffect(() => {
-    if (editor && editor.isEditable === locked) editor.setEditable(!locked);
+    if (!editor || editor.isEditable !== locked) return;
+    editor.setEditable(!locked);
+    if (locked) closeCard(editor.view); // or it would come back, and take the focus, when the lock ends
   }, [editor, locked]);
 
   const toBody = () => {

@@ -261,7 +261,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
-  const open = useCallback(async (id: string, focusTitle = false) => {
+  const open = useCallback(async (id: string, focus?: 'title' | 'text') => {
     // Already open and editable: what is on screen is the newest there is, so never read an older copy over it.
     // A locked editor (a restore whose re-read failed) or a missing one is still reloaded.
     if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) return;
@@ -277,7 +277,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSaveState('saved');
     setInfo(null);
     backSnapshotFailed.current = false;
-    titleFocus.current = focusTitle ? id : null;
+    titleFocus.current = focus === 'title' ? id : null;
+    if (focus === 'text') focusFirst.current = true;
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
@@ -327,7 +328,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       await refresh();
       setSelectedId(id);
       setDrawer(false);
-      await open(id, true);
+      await open(id, 'title');
     });
     const move = (by: number) => withSel(async (f) => {
       await reorderNode(pid, f.node.id, f.index + by);
@@ -529,7 +530,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   };
   const links: LinkHost = {
     find: findItem,
-    show: (id) => { focusFirst.current = true; onAction('open', id); },
+    show: (id) => { setSelectedId(id); void act(() => open(id, 'text')); },
     openWeb: (address) => {
       // The scheme in lower case: the opener's list of allowed addresses minds the case.
       const href = cleanHref(address)?.replace(/^\w+/, (scheme) => scheme.toLowerCase());

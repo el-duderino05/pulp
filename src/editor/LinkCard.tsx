@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor } from '@tiptap/core';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react';
-import { ArrowUpRightIcon, LinkBreakIcon, SidebarIcon, WarningIcon } from '../components/Icons';
+import { ArrowSquareOutIcon, GlobeIcon, LinkBreakIcon, SidebarIcon, WarningIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
 import { t } from '../i18n/en';
 import { itemIdOf } from '../markdown';
-import { placeOver } from './FormatBar';
+import { placeBy } from './FormatBar';
 import { cardOf, closeCard, follow, unlink, type LinkHost } from './links';
 
 /** What a link points to, and everything the writer can do with it. links.ts decides when it is open. */
@@ -37,7 +37,7 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
     };
   }, [editor]);
 
-  useLayoutEffect(() => { if (card) placeOver(box.current, view, card.from, card.to); });
+  useLayoutEffect(() => { if (card) placeBy(box.current, view, card.from, card.to, true); });
   useEffect(() => { if (card?.focus) box.current?.querySelector('button')?.focus({ preventScroll: true }); }, [card]);
 
   if (!card) return null;
@@ -64,7 +64,7 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
       <div id={about}>
         {id === null ? (
           <>
-            <p className="link-card-title"><ArrowUpRightIcon />{t('link.webPage')}</p>
+            <p className="link-card-title"><GlobeIcon />{t('link.webPage')}</p>
             <p className="link-card-note">{card.href}</p>
           </>
         ) : item ? (
@@ -82,7 +82,7 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
       <div className="link-card-actions">
         {(id === null || item) && (
           <button type="button" className="btn" onClick={() => { back(); follow(card, host); }}>
-            {id === null ? <><ArrowUpRightIcon />{t('link.openWeb')}</> : <><SidebarIcon />{t('link.showBeside')}</>}
+            {id === null ? <><ArrowSquareOutIcon />{t('link.openWeb')}</> : <><SidebarIcon />{t('link.showBeside')}</>}
           </button>
         )}
         <button type="button" className="btn" onClick={() => { unlink(view, card); view.focus(); }}>

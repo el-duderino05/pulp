@@ -71,9 +71,9 @@ export const linksChanged = (view: EditorView) => change(view, 'linksChanged');
 
 const currentLink = (state: EditorState): Link | null => cardOf(state) ?? linkAt(state);
 
-/** Opens the card for the link at the cursor, with the focus in it. */
+/** Opens the card for the link at the cursor, with the focus in it. Only from the text: elsewhere its cursor is not what the writer means. */
 export function openCard(view: EditorView): boolean {
-  const link = view.editable ? currentLink(view.state) : null;
+  const link = view.editable && view.hasFocus() ? currentLink(view.state) : null;
   if (link) change(view, { card: { ...link, focus: true } });
   return !!link;
 }
@@ -92,10 +92,10 @@ export function unlink(view: EditorView, { from, to }: Link): void {
   view.dispatch(closeHistory(view.state.tr).removeMark(from, to, view.state.schema.marks.link));
 }
 
-// Phosphor "link-break" and "arrow-up-right", light: these are plain DOM, outside React (as in sections.ts).
+// Phosphor "link-break" and "arrow-square-out", light: these are plain DOM, outside React (as in sections.ts).
 const PATHS = {
   broken: 'M200,56a34,34,0,0,0-48-.05L140.34,68.14a6,6,0,1,1-8.68-8.28l11.71-12.28.1-.11a46,46,0,0,1,65.06,65.06l-.11.1-12.28,11.71a6,6,0,1,1-8.28-8.68L200.09,104A34,34,0,0,0,200,56Zm-84.38,131.9L104,200.09A34,34,0,0,1,55.91,152l12.23-11.67a6,6,0,0,0-8.28-8.68L47.58,143.37l-.11.1a46,46,0,0,0,65.06,65.06l.1-.11,11.71-12.28a6,6,0,1,0-8.68-8.28ZM216,154H192a6,6,0,0,0,0,12h24a6,6,0,0,0,0-12ZM40,102H64a6,6,0,0,0,0-12H40a6,6,0,0,0,0,12Zm120,84a6,6,0,0,0-6,6v24a6,6,0,0,0,12,0V192A6,6,0,0,0,160,186ZM96,70a6,6,0,0,0,6-6V40a6,6,0,0,0-12,0V64A6,6,0,0,0,96,70Z',
-  web: 'M198,64V168a6,6,0,0,1-12,0V78.48L68.24,196.24a6,6,0,0,1-8.48-8.48L177.52,70H88a6,6,0,0,1,0-12H192A6,6,0,0,1,198,64Z',
+  web: 'M222,104a6,6,0,0,1-12,0V54.49l-69.75,69.75a6,6,0,0,1-8.48-8.48L201.51,46H152a6,6,0,0,1,0-12h64a6,6,0,0,1,6,6Zm-38,26a6,6,0,0,0-6,6v72a2,2,0,0,1-2,2H48a2,2,0,0,1-2-2V80a2,2,0,0,1,2-2h72a6,6,0,0,0,0-12H48A14,14,0,0,0,34,80V208a14,14,0,0,0,14,14H176a14,14,0,0,0,14-14V136A6,6,0,0,0,184,130Z',
 };
 
 function icon(kind: keyof typeof PATHS): HTMLElement {
@@ -125,7 +125,8 @@ function decorate(doc: ProseMirrorNode, host: LinkHost): DecorationSet {
   return DecorationSet.create(doc, shown);
 }
 
-const anchorOf = (event: Event) => (event.target instanceof Element ? event.target.closest('a') : null);
+/** The link's words, or the icon after it. */
+const partOf = (event: Event) => (event.target instanceof Element ? event.target.closest('a, .link-icon') : null);
 const withCtrl = (event: MouseEvent) => event.ctrlKey || event.metaKey;
 
 /** A web address dragged in from a browser. One that comes with the page's own words is left to the usual drop. */
@@ -182,10 +183,11 @@ export const PulpLinks = (host: () => LinkHost) => Extension.create({
       handleDOMEvents: {
         // The browser's click, not ProseMirror's handleClick, which a tap never reaches.
         click(view, event) {
-          const anchor = anchorOf(event);
-          if (!anchor || !view.editable || event.shiftKey) return false;
-          const pos = view.posAtDOM(anchor, 0);
-          const link = linksAround(view.state.doc, pos).find((l) => pos >= l.from && pos < l.to);
+          const part = partOf(event);
+          if (!part || !view.editable || event.shiftKey) return false;
+          const icon = part.matches('.link-icon');
+          const pos = view.posAtDOM(part, 0);
+          const link = linksAround(view.state.doc, pos).find((l) => (icon ? pos === l.to : pos >= l.from && pos < l.to));
           const { from, to, empty } = view.state.selection;
           if (!link || (withCtrl(event) && follow(link, host()))) return false;
           if (!empty && from < link.to && to > link.from) return false; // the end of a drag over its words
@@ -194,7 +196,7 @@ export const PulpLinks = (host: () => LinkHost) => Extension.create({
         },
       },
       // Ctrl+click would select the whole paragraph, and the next key would replace it.
-      handleClick: (_view, _pos, event) => withCtrl(event) && !!anchorOf(event),
+      handleClick: (_view, _pos, event) => withCtrl(event) && !!partOf(event),
       handleDrop: dropAddress,
     },
   })],

@@ -8,7 +8,9 @@ export function ignoreFileDrops(target: Window): () => void {
     const node = e.target as Node;
     const el = node instanceof Element ? node : node.parentElement; // a drag over text can target the text node
     // Files are stopped everywhere; anything else only where it would not just be typed in.
-    if ((e as DragEvent).dataTransfer?.types.includes('Files') || !el?.closest(EDITABLE)) e.preventDefault();
+    // The nearest one decides: a button inside the text is not editable, and the editor ignores what lands on it.
+    const typedIn = el?.closest('input, textarea, [contenteditable]')?.matches(EDITABLE);
+    if ((e as DragEvent).dataTransfer?.types.includes('Files') || !typedIn) e.preventDefault();
   };
   target.addEventListener('dragover', stop);
   target.addEventListener('drop', stop);

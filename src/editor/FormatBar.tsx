@@ -27,6 +27,7 @@ type Point = { top: number; left: number; bottom: number };
 /**
  * The bar's position inside the sheet: 8px above the selection's first line, or below its last line
  * when there is no room above. `minTop` is how much of the sheet is scrolled out of view.
+ * With `maxBottom`, where the visible part ends, it goes below, and above only when it fits there and not below.
  */
 export function place(
   start: Point,
@@ -34,26 +35,29 @@ export function place(
   sheet: { top: number; left: number; width: number },
   bar: { width: number; height: number },
   minTop: number,
+  maxBottom?: number,
 ): { top: number; left: number } {
-  const fits = start.top - sheet.top - bar.height >= minTop;
+  const below = end.bottom - sheet.top + 8;
+  const above = start.top - sheet.top - bar.height >= minTop && (maxBottom === undefined || below + bar.height > maxBottom);
   return {
-    top: fits ? Math.max(minTop, start.top - sheet.top - bar.height - 8) : end.bottom - sheet.top + 8,
+    top: above ? Math.max(minTop, start.top - sheet.top - bar.height - 8) : below,
     left: Math.max(0, Math.min(start.left - sheet.left, sheet.width - bar.width)),
   };
 }
 
-/** Puts `el`, a child of the sheet, over the text from `from` to `to`. */
-export function placeOver(el: HTMLElement | null, view: EditorView, from: number, to: number): void {
+/** Puts `el`, a child of the sheet, by the text from `from` to `to`: above it, or below it when `below` is set, if there is room. */
+export function placeBy(el: HTMLElement | null, view: EditorView, from: number, to: number, below = false): void {
   const sheet = el?.parentElement;
   if (!el || !sheet) return;
   const box = sheet.getBoundingClientRect();
-  const hidden = Math.max(0, (sheet.parentElement?.getBoundingClientRect().top ?? box.top) - box.top);
+  const seen = sheet.parentElement?.getBoundingClientRect() ?? box;
   const { top, left } = place(
     view.coordsAtPos(from),
     view.coordsAtPos(to, -1),
     box,
     { width: el.offsetWidth, height: el.offsetHeight },
-    hidden,
+    Math.max(0, seen.top - box.top),
+    below ? seen.bottom - box.top : undefined,
   );
   el.style.top = `${top}px`;
   el.style.left = `${left}px`;
@@ -104,7 +108,7 @@ export default function FormatBar({ editor, itemType }: { editor: Editor; itemTy
     };
   }, [editor]);
 
-  useLayoutEffect(() => placeOver(bar.current, editor.view, selection.from, selection.to));
+  useLayoutEffect(() => placeBy(bar.current, editor.view, selection.from, selection.to));
 
   if (!show) return null;
   const actions = FORMAT_SETS[itemType];

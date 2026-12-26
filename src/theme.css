@@ -361,7 +361,7 @@ input {
 .project-write .editor-body .ProseMirror a { color: var(--ink); text-decoration-color: var(--muted); }
 .editor-body .ProseMirror a:has(.link-broken) { color: var(--ink); text-decoration: none; }
 .link-broken { text-decoration: underline dashed var(--ochre) 2px; text-underline-offset: 4px; }
-.link-icon { margin-left: 3px; color: var(--muted); user-select: none; }
+.link-icon { margin-left: 3px; color: var(--muted); cursor: pointer; user-select: none; }
 .link-icon-broken { color: var(--ochre); }
 .link-icon svg { width: 16px; height: 16px; vertical-align: -2px; }
 
@@ -370,7 +370,7 @@ input {
 .link-card p { margin: 0; overflow-wrap: anywhere; }
 .link-card-title { display: flex; align-items: center; gap: 8px; font-family: var(--font-doc); font-weight: 600; font-size: 17px; }
 .link-card-title svg { flex: none; }
-.link-card-broken { font-family: var(--font-ui); font-size: 14px; }
+.link-card-broken { font-family: var(--font-ui); font-weight: 700; font-size: 14px; }
 .link-card-broken svg { color: var(--ochre); }
 .link-card .link-card-note { margin: 2px 0 10px; font-size: 13px; color: var(--muted); }
 .link-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }

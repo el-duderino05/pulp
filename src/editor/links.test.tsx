@@ -86,6 +86,31 @@ describe('the link card', () => {
     expect(card()).toBeTruthy();
   });
 
+  it('opens below the link, and above it only when there is no room below', async () => {
+    const m = await mount(item);
+    const sheet = m.container.querySelector<HTMLElement>('.sheet')!;
+    const rect = (top: number, bottom: number) => () => ({ top, bottom, left: 0, right: 600, width: 600, height: bottom - top }) as DOMRect;
+    sheet.getBoundingClientRect = rect(0, 900);
+    m.editor.view.coordsAtPos = () => ({ top: 300, bottom: 328, left: 50, right: 50 });
+    sheet.parentElement!.getBoundingClientRect = rect(0, 700);
+    m.click(3);
+    expect(card()!.style.top).toBe('336px');
+    sheet.parentElement!.getBoundingClientRect = rect(0, 330);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    expect(card()!.style.top).toBe('292px');
+  });
+
+  it.each([['web', WEB, 'Web page'], ['broken', `pulp:${GONE}`, 'This link leads nowhere']])('a click on the icon after a %s link opens the same card', async (_kind, href, words) => {
+    const m = await mount(`See [a **b**](${href}) now`);
+    const icon = m.editor.view.dom.querySelector('.link-icon path')!;
+    m.click(8, {}, icon);
+    expect(within(card()!).getByText(words)).toBeTruthy();
+    m.key('Escape');
+    m.click(8, { ctrlKey: true }, icon);
+    expect(m.links.openWeb.mock.calls).toEqual(href === WEB ? [[WEB]] : []);
+    expect(m.editor.state.selection.empty).toBe(true);
+  });
+
   it('goes away when the cursor leaves the link or words are selected', async () => {
     const m = await mount(`${item} was here`);
     m.click(3);
@@ -109,7 +134,7 @@ describe('the link card', () => {
   it('a web link shows its whole address and opens in the browser', async () => {
     const m = await mount(`[tides](${WEB})`);
     m.click(3);
-    expect(within(card()!).getByText('Web page')).toBeTruthy();
+    expect(within(card()!).getByText('Web page').querySelector('svg')!.getAttribute('fill')).toBe('var(--muted)');
     expect(within(card()!).getByText(WEB)).toBeTruthy();
     expect(buttons()).toEqual(['Open in browser', 'Unlink']);
     expectDesignRules(m.container);
@@ -181,6 +206,27 @@ describe('the link card', () => {
     m.click(3, { ctrlKey: true });
     expect(card()).toBeNull();
     expect(m.links.show).not.toHaveBeenCalled();
+  });
+});
+
+describe('the link card and the rest of the screen', () => {
+  it('does not come back when a lock ends', async () => {
+    const m = await mount(item);
+    m.cursor(3);
+    act(() => m.handle().link());
+    act(() => m.handle().lock(true));
+    act(() => m.handle().lock(false));
+    expect(card()).toBeNull();
+  });
+
+  it('Ctrl+K does nothing while the focus is outside the text', async () => {
+    const m = await mount(item);
+    m.cursor(3);
+    const title = screen.getByRole('textbox', { name: 'Title' });
+    act(() => title.focus());
+    act(() => m.handle().link());
+    expect(card()).toBeNull();
+    expect(document.activeElement).toBe(title);
   });
 });
 

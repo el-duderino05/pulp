@@ -174,4 +174,10 @@ describe('where the bar goes', () => {
   it('counts the part of the sheet scrolled out of view as no room', () => {
     expect(place(line(300, 150), line(300, 250), sheet, bar, 180).top).toBe(236);
   });
+  it('told where the room below ends, goes below, and above only when it does not fit there', () => {
+    const below = 300 + 28 - sheet.top + 8;
+    expect(place(line(300, 150), line(300, 250), sheet, bar, 0, below + bar.height).top).toBe(below);
+    expect(place(line(300, 150), line(300, 250), sheet, bar, 0, below + bar.height - 1).top).toBe(150);
+    expect(place(line(300, 150), line(300, 250), sheet, bar, 180, below).top).toBe(below); // room on neither side
+  });
 });

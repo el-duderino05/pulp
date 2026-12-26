@@ -2144,6 +2144,23 @@ it('a link stays put when the open text cannot be saved', async () => {
   expect(bodyBox().textContent).toContain('!');
 });
 
+it('a link that could not be followed does not give the cursor to a later item', async () => {
+  let full = true;
+  mock({ read_document: readLinked, save_document: () => { if (full) throw { code: 'DiskFull', detail: '' }; return null; } }, linkTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  await user.type(bodyBox(), '!');
+  await act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+  await screen.findByRole('alert');
+  full = false;
+  act(() => (document.activeElement as HTMLElement).blur());
+  const target = screen.getByRole('treeitem', { name: /Tomás Reis/ });
+  await act(async () => { fireEvent.click(target); fireEvent.doubleClick(target); });
+  await screen.findByText('Body of the profile');
+  expect(document.activeElement).not.toBe(bodyBox());
+});
+
 it('a web link opens in the browser; a failure shows the error banner', async () => {
   mock({ read_document: readLinked }, linkTree);
   render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);

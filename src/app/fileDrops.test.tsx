@@ -22,3 +22,13 @@ it('nothing dragged in from outside replaces the app; text can still be dropped 
   off();
   expect(drag(page, 'drop', ['Files'])).toBe(false);
 });
+
+it('a link dropped on a button inside the text, which the editor leaves alone, is stopped', () => {
+  document.body.innerHTML = '<div contenteditable="true"><p>body</p><div contenteditable="false"><button>…</button></div></div>';
+  const off = ignoreFileDrops(window);
+  for (const type of ['dragover', 'drop']) {
+    expect(drag(document.querySelector('button')!, type, ['text/uri-list', 'text/plain'])).toBe(true);
+    expect(drag(document.querySelector('p')!, type, ['text/plain'])).toBe(false);
+  }
+  off();
+});
