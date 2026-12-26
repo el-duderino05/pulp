@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 use pulp_core::{header::*, id::Id, manifest::Node, profile::*, project::*, search::*, storage::*};
+use std::cell::Cell;
 use std::slice::from_ref;
 
 struct Fixture {
@@ -181,7 +182,10 @@ fn best_sentences_first() {
     let best = &all.hits[0];
     assert_eq!(best.marks, [(4, 8), (9, 14)]);
     let place = best.place.as_ref().unwrap();
-    assert_eq!(place.block, "The last one. The last ferry left.");
+    assert_eq!(
+        all.blocks[place.block],
+        "The last one. The last ferry left."
+    );
     assert_eq!((place.start, place.end), (18, 22));
 }
 
@@ -215,16 +219,22 @@ fn marks_are_utf16() {
 }
 
 #[test]
+fn title_marks_count_the_white_space_around_it() {
+    let mut f = Fixture::new();
+    let id = f.doc("  Lamp ", "Nothing.");
+    assert_eq!(f.project.content(&id).unwrap().title, "  Lamp ");
+    assert_eq!(f.all("lamp").title_marks, [(2, 6)]);
+}
+
+#[test]
 fn equal_blocks_are_told_apart() {
     let mut f = Fixture::new();
     f.doc("A", "The ferry.\n\nRain.\n\nThe ferry.");
-    let nths: Vec<_> = f
-        .all("ferry")
-        .hits
-        .iter()
-        .map(|h| h.place.as_ref().unwrap().nth)
-        .collect();
-    assert_eq!(nths, [0, 1]);
+    let all = f.all("ferry");
+    let places = all.hits.iter().map(|h| h.place.as_ref().unwrap());
+    let nths: Vec<_> = places.map(|p| (p.block, p.nth)).collect();
+    assert_eq!(nths, [(0, 0), (0, 1)]);
+    assert_eq!(all.blocks, ["The ferry."]);
 }
 
 #[test]
@@ -292,7 +302,7 @@ fn links_to_groups_by_sentence() {
         .hits
         .iter()
         .map(|h| h.place.as_ref().unwrap())
-        .map(|p| utf16(&p.block, (p.start, p.end)))
+        .map(|p| utf16(&found[0].blocks[p.block], (p.start, p.end)))
         .collect();
     assert_eq!(places, ["Ana", "Reis"]);
     assert_eq!(texts(&found[1]), ["Ana"]);
@@ -344,14 +354,16 @@ fn entries_give_names_and_headings_in_tree_order() {
     let entries = f.project.entries();
     assert_eq!([&entries[0].id, &entries[1].id], [&ana, &doc]);
     assert_eq!(entries[0].names, ["Ana Reis", "Ana", "Reis"]);
-    let place = |block: &str, nth| Place {
-        block: block.into(),
+    let heading = |text: &str, nth| Heading {
+        text: text.into(),
         nth,
-        start: 0,
-        end: 0,
     };
     // `nth` counts every kind of block.
-    let headings = [place("Scene", 1), place("Other", 0), place("Scene", 2)];
+    let headings = [
+        heading("Scene", 1),
+        heading("Other", 0),
+        heading("Scene", 2),
+    ];
     assert_eq!(entries[1].headings, headings);
 }
 
@@ -363,6 +375,9 @@ fn json_is_camel_case() {
     assert_eq!(json[0]["titleMarks"], serde_json::json!([[0, 4]]));
     assert_eq!(json[0]["hitCount"], 1);
     assert_eq!(json[0]["hits"][0]["kind"], "body");
+    assert_eq!(json[0]["blocks"], serde_json::json!(["A lamp."]));
+    let place = serde_json::json!({ "block": 0, "nth": 0, "start": 2, "end": 6 });
+    assert_eq!(json[0]["hits"][0]["place"], place);
 }
 
 #[test]
@@ -399,26 +414,42 @@ fn odd_queries_and_texts_never_cut_a_character() {
     let target = f.doc("Target", "x");
     for text in odd {
         let link = format!("[{}](pulp:{target})", text.replace('"', "\\\""));
-        f.doc(
-            text,
-            &format!("{text}\n\n# {text}\n\n{text} {link}{link} {text}\\\n{text}"),
-        );
+        let body = format!("{text}\n\n# {text}\n\n{text} {link}{link} {text}\\\n{text}");
+        f.doc(text, &body);
+        f.doc(&format!(" \u{3000}{text} "), &body);
         f.doc(
             "Empty",
             &format!("[](pulp:{target})\n\nHi. [ ](pulp:{target}) [ a. ](pulp:{target})"),
         );
     }
+    let compared = Cell::new(0);
     let check = |item: &ItemHits, of_words: bool| {
-        let title = &f.project.content(&item.id).unwrap().title;
+        let content = f.project.content(&item.id).unwrap();
+        let title = &content.title;
         for mark in &item.title_marks {
             assert!(!utf16(title, *mark).is_empty());
+        }
+        assert!(item.title_marks.windows(2).all(|m| m[0].1 <= m[1].0));
+        // The same words in a heading have the same marks, but for the white space before them.
+        let heading = item.hits.iter().find(|h| h.kind == HitKind::Heading);
+        if let Some(heading) = heading.filter(|h| h.text == title.trim()) {
+            let before = title.chars().take_while(|c| c.is_whitespace()).count();
+            let marks: Vec<_> = heading
+                .marks
+                .iter()
+                .map(|(start, end)| (start + before, end + before))
+                .collect();
+            if of_words {
+                assert_eq!(item.title_marks, marks, "{title:?}");
+                compared.set(compared.get() + 1);
+            }
         }
         assert_eq!(item.hit_count, item.hits.len());
         for hit in &item.hits {
             assert!(marked(hit).iter().all(|m| !m.is_empty()));
             assert!(hit.marks.windows(2).all(|m| m[0].1 <= m[1].0));
             let place = hit.place.as_ref().unwrap();
-            let first = utf16(&place.block, (place.start, place.end));
+            let first = utf16(&item.blocks[place.block], (place.start, place.end));
             if of_words {
                 assert_eq!(marked(hit)[0], first);
             }
@@ -436,6 +467,7 @@ fn odd_queries_and_texts_never_cut_a_character() {
         }
     }
     assert!(found > odd.len());
+    assert!(compared.get() > odd.len());
     let links = f.project.links_to(&target);
     assert!(links.len() > odd.len());
     links.iter().for_each(|item| check(item, false));

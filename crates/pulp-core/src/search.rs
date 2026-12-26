@@ -19,11 +19,13 @@ use crate::reader::{Block, BlockKind, BodyText, LinkTarget};
 use crate::storage::Storage;
 use crate::text::nfc;
 
-/// A range in the `nth` block, from 0, of those in the item with exactly this text.
+/// A range in a block of the item's body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
-    pub block: String,
+    /// Index into `ItemHits::blocks`, which holds the block's text.
+    pub block: usize,
+    /// Which one it is, from 0, of the item's blocks with exactly this text.
     pub nth: usize,
     pub start: usize,
     pub end: usize,
@@ -59,6 +61,16 @@ pub struct ItemHits {
     /// How many there are, also when `hits` holds only the best.
     pub hit_count: usize,
     pub hits: Vec<Hit>,
+    /// The text of each block that `hits` stand in, once: a long paragraph can have thousands.
+    pub blocks: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Heading {
+    pub text: String,
+    /// As `Place::nth`.
+    pub nth: usize,
 }
 
 /// What can be typed to reach an item, besides its title.
@@ -67,8 +79,7 @@ pub struct ItemHits {
 pub struct Entry {
     pub id: Id,
     pub names: Vec<String>,
-    /// With `start` and `end` 0.
-    pub headings: Vec<Place>,
+    pub headings: Vec<Heading>,
 }
 
 /// An item's text as `search` compares it, made once.
@@ -279,6 +290,18 @@ struct Found {
     first: Range<usize>,
 }
 
+/// The ranges of spans in order, with those that overlap made one.
+fn joined(spans: &[Span]) -> Vec<Range<usize>> {
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for span in spans {
+        match out.last_mut() {
+            Some(m) if span.units.start < m.end => m.end = m.end.max(span.units.end),
+            _ => out.push(span.units.clone()),
+        }
+    }
+    out
+}
+
 /// Puts the spans in `text` together by sentence, or all in one for a heading or detail.
 fn group(text: &str, kind: HitKind, at: usize, spans: &[Span], out: &mut Vec<Found>) {
     if spans.is_empty() {
@@ -298,13 +321,7 @@ fn group(text: &str, kind: HitKind, at: usize, spans: &[Span], out: &mut Vec<Fou
         let count = rest.partition_point(|s| i == last || s.units.start < piece.units.end);
         let (own, after) = rest.split_at(count);
         rest = after;
-        let mut joined: Vec<Range<usize>> = Vec::new();
-        for span in own {
-            match joined.last_mut() {
-                Some(m) if span.units.start < m.end => m.end = m.end.max(span.units.end),
-                _ => joined.push(span.units.clone()),
-            }
-        }
+        let joined = joined(own);
         let Some(first) = joined.first().cloned() else {
             continue;
         };
@@ -342,28 +359,48 @@ fn kind_of(block: &Block) -> HitKind {
 }
 
 impl IndexedItem {
-    fn place(&self, block: usize, range: Range<usize>) -> Place {
-        Place {
-            block: self.body.blocks[block].text.clone(),
-            nth: self.folded.nth[block],
-            start: range.start,
-            end: range.end,
-        }
-    }
-
-    fn hit(&self, found: Found) -> Hit {
-        let (text, place) = match found.kind {
-            HitKind::Detail => (&self.folded.details[found.at].0, None),
-            HitKind::Heading | HitKind::Body => (
-                &self.body.blocks[found.at].text,
-                Some(self.place(found.at, found.first)),
-            ),
-        };
-        Hit {
-            kind: found.kind,
-            text: text[found.shown].to_string(),
-            marks: found.marks,
-            place,
+    /// With the first `most` of what was found.
+    fn item_hits(
+        &self,
+        id: Id,
+        title_marks: Vec<(usize, usize)>,
+        found: Vec<Found>,
+        most: usize,
+    ) -> ItemHits {
+        let mut blocks: IndexSet<&str> = IndexSet::new();
+        // Where each block's text is in `blocks`, so that it is not hashed for every hit.
+        let mut listed: HashMap<usize, usize> = HashMap::new();
+        let hit_count = found.len();
+        let hits = found.into_iter().take(most).map(|found| {
+            let (text, place) = match found.kind {
+                HitKind::Detail => (&self.folded.details[found.at].0, None),
+                HitKind::Heading | HitKind::Body => {
+                    let text = &self.body.blocks[found.at].text;
+                    let block = listed
+                        .entry(found.at)
+                        .or_insert_with(|| blocks.insert_full(text).0);
+                    let place = Place {
+                        block: *block,
+                        nth: self.folded.nth[found.at],
+                        start: found.first.start,
+                        end: found.first.end,
+                    };
+                    (text, Some(place))
+                }
+            };
+            Hit {
+                kind: found.kind,
+                text: text[found.shown].to_string(),
+                marks: found.marks,
+                place,
+            }
+        });
+        ItemHits {
+            id,
+            title_marks,
+            hit_count,
+            hits: hits.collect(),
+            blocks: blocks.into_iter().map(str::to_string).collect(),
         }
     }
 
@@ -408,14 +445,8 @@ impl IndexedItem {
         }
         found.sort_by_key(|f| (Reverse(f.words), f.kind));
         let title = spans(&self.title, &self.folded.title, terms);
-        let mut in_title = Vec::new();
-        group(&self.title, HitKind::Heading, 0, &title, &mut in_title);
-        ItemHits {
-            id: id.clone(),
-            title_marks: in_title.into_iter().flat_map(|f| f.marks).collect(),
-            hit_count: found.len(),
-            hits: found.into_iter().take(most).map(|f| self.hit(f)).collect(),
-        }
+        let title_marks = joined(&title).iter().map(|m| (m.start, m.end)).collect();
+        self.item_hits(id.clone(), title_marks, found, most)
     }
 }
 
@@ -448,34 +479,31 @@ impl<S: Storage> Project<S> {
     pub fn links_to(&self, id: &Id) -> Vec<ItemHits> {
         let items = self.items_in_order().filter_map(|(from, item)| {
             let body = &item.body;
-            let mut by_block: Vec<(usize, Vec<Span>)> = Vec::new();
-            for link in &body.links {
-                if !matches!(&link.target, LinkTarget::Item(to) if to == id) {
-                    continue;
-                }
-                let text = &body.blocks[link.block].text;
-                let start = utf16_len(&text[..link.text.start]);
-                let span = Span {
-                    units: start..start + utf16_len(&text[link.text.clone()]),
-                    term: 0,
-                };
-                match by_block.last_mut() {
-                    Some((block, spans)) if *block == link.block => spans.push(span),
-                    _ => by_block.push((link.block, vec![span])),
-                }
-            }
+            let mut links: Vec<_> = body
+                .links
+                .iter()
+                .filter(|link| matches!(&link.target, LinkTarget::Item(to) if to == id))
+                .collect();
+            links.sort_by_key(|link| (link.block, link.text.start));
             let mut found = Vec::new();
-            for (at, mut spans) in by_block {
-                spans.sort_by_key(|s| s.units.start);
+            for links in links.chunk_by(|a, b| a.block == b.block) {
+                let at = links[0].block;
                 let block = &body.blocks[at];
+                let (mut byte, mut unit) = (0, 0);
+                let spans: Vec<Span> = links
+                    .iter()
+                    .map(|link| {
+                        unit += utf16_len(&block.text[byte..link.text.start]);
+                        byte = link.text.start;
+                        Span {
+                            units: unit..unit + utf16_len(&block.text[link.text.clone()]),
+                            term: 0,
+                        }
+                    })
+                    .collect();
                 group(&block.text, kind_of(block), at, &spans, &mut found);
             }
-            (!found.is_empty()).then(|| ItemHits {
-                id: from,
-                title_marks: Vec::new(),
-                hit_count: found.len(),
-                hits: found.into_iter().map(|f| item.hit(f)).collect(),
-            })
+            (!found.is_empty()).then(|| item.item_hits(from, Vec::new(), found, usize::MAX))
         });
         items.collect()
     }
@@ -486,7 +514,10 @@ impl<S: Storage> Project<S> {
             let blocks = item.body.blocks.iter().enumerate();
             let headings = blocks
                 .filter(|(_, b)| kind_of(b) == HitKind::Heading && !b.text.trim().is_empty())
-                .map(|(at, _)| item.place(at, 0..0));
+                .map(|(at, b)| Heading {
+                    text: b.text.clone(),
+                    nth: item.folded.nth[at],
+                });
             Entry {
                 names: item.names.clone(),
                 headings: headings.collect(),
