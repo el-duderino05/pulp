@@ -9,7 +9,7 @@ use crate::brand::MANIFEST_FILE;
 use crate::filename::{slugify, unique_name};
 use crate::header::{
     DocKind, HeaderError, ItemFile, ItemHeader, ItemType, ProfileKind, parse_markdown_item,
-    profile_body, render_markdown_item,
+    profile_body, render_markdown_item, replace_body,
 };
 use crate::id::Id;
 use crate::manifest::{FolderNode, Manifest, Node};
@@ -88,12 +88,15 @@ pub(crate) fn repath_folders(nodes: &mut [Node], old: &str, new: &str) {
     }
 }
 
+fn item_text(bytes: &[u8]) -> Result<&str, HeaderError> {
+    std::str::from_utf8(bytes)
+        .map_err(|_| HeaderError::Invalid("the file is not valid UTF-8".to_string()))
+}
+
 /// Parses item file bytes and checks that they hold `id` and can be read by
 /// this version.
 pub(crate) fn parse_verified(id: &Id, bytes: &[u8]) -> Result<ItemFile, ProjectError> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| HeaderError::Invalid("the file is not valid UTF-8".to_string()))?;
-    let item = parse_markdown_item(text)?;
+    let item = parse_markdown_item(item_text(bytes)?)?;
     if item.header.id != *id {
         return Err(ProjectError::NotFound(id.clone()));
     }
@@ -230,13 +233,12 @@ impl<S: Storage> Project<S> {
         Ok(id)
     }
 
-    /// Replaces the body of the item with `body` (normalised), keeping its
-    /// header, including keys this version does not know. Never creates a
-    /// file, and never writes to a file that does not hold this item.
+    /// Replaces the body of the item with `body` (normalised), leaving its
+    /// header exactly as it was written. Never creates a file, and never
+    /// writes to a file that does not hold this item.
     pub fn save_body(&mut self, id: &Id, body: &str) -> Result<(), ProjectError> {
-        let (path, mut item) = self.read_verified(id)?;
-        item.body = normalize_text(body);
-        let text = render_markdown_item(&item);
+        let (path, bytes, _) = self.read_verified_bytes(id)?;
+        let text = replace_body(item_text(&bytes)?, body)?;
         self.storage.write_atomic(&path, text.as_bytes())?;
         Ok(())
     }
@@ -429,6 +431,11 @@ impl<S: Storage> Project<S> {
     /// Reads the file at the indexed path. It must parse, be readable by this
     /// version, and carry `id`; otherwise nothing may be written to it.
     pub(crate) fn read_verified(&self, id: &Id) -> Result<(RelPath, ItemFile), ProjectError> {
+        let (path, _, item) = self.read_verified_bytes(id)?;
+        Ok((path, item))
+    }
+
+    fn read_verified_bytes(&self, id: &Id) -> Result<(RelPath, Vec<u8>, ItemFile), ProjectError> {
         let path = self
             .index
             .get(id)
@@ -436,7 +443,7 @@ impl<S: Storage> Project<S> {
             .ok_or_else(|| ProjectError::NotFound(id.clone()))?;
         let bytes = self.storage.read(&path)?;
         let item = parse_verified(id, &bytes)?;
-        Ok((path, item))
+        Ok((path, bytes, item))
     }
 
     /// The disk folder of a manifest folder (`None` is the project root),

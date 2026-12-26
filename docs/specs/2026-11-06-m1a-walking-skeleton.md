@@ -174,7 +174,7 @@ Notes and profiles as editors (headers support their `type` already), links, sea
 
 Accepted for 1a. Each should be revisited before the public release.
 
-- **Unknown header values can change form on save.** Header keys Pulp does not know are kept, but their values are rewritten in a standard form: `1.10` becomes `1.1`, and comments and quote style are lost.
+- **Unknown header values can change form on save.** Header keys Pulp does not know are kept, but their values are rewritten in a standard form: `1.10` becomes `1.1`, and comments and quote style are lost. Since 1b a save that changes only the text leaves the header as written (1b spec §3.6); this still applies when the title or a profile's details change.
 - **Renames can replace their target.** `Storage::rename` is not a non-replacing rename. The guard is the exists-check before every rename and every new file or folder; nothing is overwritten unless another program creates the target in the instant between check and rename.
 - **Two disk folders whose names differ only in Unicode normalisation** (one NFC, one NFD, for example left by a sync tool) under one manifest folder: renaming or trashing the folder acts on one disk folder but updates the index for both, and a later restore of that folder can be refused as a duplicate until the other folder's items are trashed. No content is lost.
 - **Restoring a trash entry into an existing tree node** does not check that the node is an item. A hand-edited `entry.json` or manifest whose item id equals a folder id could leave a stray index entry.
