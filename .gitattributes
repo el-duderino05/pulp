@@ -4,3 +4,4 @@ experiments/import/samples/expected-report.json text eol=lf
 experiments/import/samples/*.odt binary
 experiments/import/samples/*.rtf binary
 experiments/import/samples/*.docx binary
+crates/pulp-core/tests/fixtures/agreement.json text eol=lf

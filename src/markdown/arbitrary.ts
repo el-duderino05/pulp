@@ -31,6 +31,7 @@ const arbText: fc.Arbitrary<string> = fc.array(arbChar, { minLength: 1, maxLengt
 const HREFS = [
   'pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'pulp:01BX5ZZKBKACTAV9WEVGEMMVRZ', 'https://e.org/x_(y)',
   'https://e.org/a)b', 'https://e.org/?a&copy;', 'https://e.org/Olá~^_*',
+  'https://e.org/`a', 'https://e.org/?q[]=a]b', 'https://e.org/![',
 ];
 
 const arbLink: fc.Arbitrary<PulpMark[]> = fc.oneof(

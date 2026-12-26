@@ -3,31 +3,12 @@
 import { describe, expect, test } from 'vitest';
 import fc from 'fast-check';
 import { arbMarkdown } from './arbitrary';
+import { ENDED, UNCLOSED } from './cases';
 import type { PulpNode } from './model';
 import { parseBody } from './parse';
 import { serializeBody } from './serialize';
 import { doc, h, li, p, raw, t, ul } from './test-builders';
 
-/** Each kind of block that runs to the end of the file, and the line that closes it. */
-const UNCLOSED: [open: string, close: string][] = [
-  ['```\nfoo', '```'],
-  ['```js\nfoo\n\nbar', '```'],
-  ['`````\n```\nfoo', '`````'],
-  ['~~~\nfoo', '~~~'],
-  ['~~~~ x\n~~~\n```', '~~~~'],
-  ['  ```\n  foo', '```'],
-  ['```', '```'],
-  ['<!-- foo\n\nbar', '-->'],
-  ['<!--', '-->'],
-  ['<?php\nfoo', '?>'],
-  ['<![CDATA[\nfoo', ']]>'],
-  ['<!DOCTYPE\nfoo', '>'],
-  ['<script>\nfoo', '</script>'],
-  ['<pre class="x">\nfoo', '</pre>'],
-  ['<style>\nfoo', '</style>'],
-  ['<TEXTAREA>\nfoo', '</TEXTAREA>'],
-  ['[a]: /x\n```\nfoo', '```'],
-];
 const typed = p(t('Typed.'));
 const opened = (md: string): PulpNode[] => parseBody(md).content!;
 const last = (md: string): PulpNode => opened(md).slice(-1)[0];
@@ -51,10 +32,7 @@ describe.each(UNCLOSED)('%j, never closed', (open, close) => {
   });
 });
 
-test.each([
-  '```\nfoo\n```', '~~~\nfoo\n~~~~', '<!-- foo -->', '<pre>\nfoo</pre>', '<div>\nfoo', 'a <!-- b', '    ```', '---',
-  '- ```\n  foo', '- a\n\n  ~~~\n  foo', '1. <!--\n   foo', '> ```\n> foo', '> <!--\n> foo', '> - ```\n>   foo',
-])('%j ends by itself: nothing is added, and text after it stays text', (block) => {
+test.each(ENDED)('%j ends by itself: nothing is added, and text after it stays text', (block) => {
   const md = serializeBody(doc(...opened(block), typed));
   expect(md).toBe(`${block}\n\nTyped.\n`);
   expect(last(md)).toEqual(typed);

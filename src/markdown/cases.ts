@@ -87,3 +87,134 @@ export const CANONICAL_CASES: { name: string; doc: PulpDoc; md: string }[] = [
   { name: 'link in a list', doc: doc(ul(li(p(lk('Ana', ITEM))))), md: `- [Ana](${ITEM})\n` },
   { name: 'link in a checklist', doc: doc(tasks(task(false, p(lk('Ana', ITEM))), task(true, p(lk('x', ITEM))))), md: `- [ ] [Ana](${ITEM})\n- [x] [x](${ITEM})\n` },
 ];
+
+/** Bodies that are one protected block or more, and nothing else (Pulp Markdown §8). */
+export const PROTECTED_CASES: [name: string, md: string][] = [
+  ['table', '| a | b |\n|---|---|\n| 1 | 2 |\n'],
+  ['fenced code with a blank line inside', '```js\nx\n\ny\n```\n'],
+  ['link to a file', '[a](file:///x)\n'],
+  ['link that runs a script', '[a](javascript:x)\n'],
+  ['link relative to a website', '[a](/wiki/x)\n'],
+  ['item link with a short ID', '[a](pulp:123)\n'],
+  ['link with a title', '[a](https://e.org "t")\n'],
+  ['link with its address in angle brackets', '[a](<https://e.org>)\n'],
+  ['autolink', '<https://e.org>\n'],
+  ['link without text', '[](https://e.org)\n'],
+  ['link inside a link', '[a [b](https://e.org/1) c](https://e.org/2)\n'],
+  ['link inside an underline inside a link', '[[[a](https://e.org)]{.underline}](https://e.org)\n'],
+  ['image', '![a](https://e.org)\n'],
+  ['reference link', '[a][r]\n\n[r]: https://e.org\n'],
+  ['html', '<div>x</div>\n'],
+  ['thematic break', '---\n'],
+  ['other italic style', '_italic_\n'],
+  ['other bullet style', '* a\n'],
+  ['hard-wrapped paragraph', 'line one\nline two\n'],
+  ['trailing spaces', 'a  \n'],
+  ['setext heading', 'Title\n=====\n'],
+  ['Pandoc line block', '| line one\n| line two\n'],
+  ['citation', 'As shown [@doe99].\n'],
+  ['maths', 'Energy $E=mc^2$.\n'],
+  ['other span class', '[x]{.mark}\n'],
+  ['heading attributes', '# Title {#intro}\n'],
+  ['list inside a quote', '> - a\n'],
+  ['heading inside a list', '- # h\n'],
+  ['list mixing task and plain items', '- [ ] a\n- b\n'],
+  ['mixed list nested in a checklist', '- [ ] a\n  - [x] b\n  - c\n'],
+  ['capital X task', '- [X] a\n'],
+  ['empty task', '- [ ]\n'],
+  ['empty task with a trailing space', '- [ ] \n'],
+  ['task with its text on the next line', '- [ ] \n  a\n'],
+  ['task with two spaces after the box', '- [ ]  a\n'],
+  ['task with a tab after the box', '- [ ]\ta\n'],
+  ['numbered task', '1. [ ] a\n'],
+  ['task box in a paragraph', '[ ] a\n'],
+  ['task box before a setext heading', '- [ ] a\n  ===\n'],
+  ['task holding a second box', '- [ ] [x] a\n'],
+  ['checklist inside a quote', '> - [ ] a\n'],
+  ['body that is only &nbsp;', '&nbsp;\n'],
+];
+
+/** Blocks that would run together once the blank lines between them are tidied. */
+export const FUSING_CASES: [name: string, md: string][] = [
+  ['empty item, then two blank lines, then a list', '-\n\n\n- a\n'],
+  ['ordered list ending in an empty item', '1. a\n2.\n\n\n3. c\n'],
+  ['star list with an empty item', '*\n\n\n* a\n'],
+  ['fusing lists between paragraphs', 'x\n\n-\n\n\n- a\n\nz\n'],
+];
+
+/** The other bodies of `preserve.test.ts`. */
+export const BODIES = {
+  codeBetween: 'Intro.\n\n```\ncode\n```\n\nOutro.\n',
+  footnote: 'Text.[^1]\n\n[^1]: The note.\n',
+  reference: 'Text [a].\n\n[a]: https://example.org\n',
+  footnoteOverTwoLines: '[^1]: The note.\n    continued here.\n',
+  definitionThenText: '[a]: https://example.org\nText.\n',
+  textThenDefinition: 'Text.\n[a]: https://example.org\n',
+  starAfterProtected: '- _x_\n\n* b\n',
+  listAfterStar: '* a\n\n- b\n',
+  listAfterBowls: '* bowls\n\n- new\n',
+  listAfterJars: '* bowls\n* jars\n\n- new\n',
+  blankLines: '\n\nA\n\n\n\n| t |\n|---|\n\n\nB',
+  randomCrlf: '\tcode\r\n-\r\n\r\r\n-\r\n-\r\n_i_\r\n~~~',
+  definitionsAroundCode: '[a]: /x\n```\nc\n```\n[b]: /y\n\nP\n',
+  definitionAtTheEnd: 'A\n\nB\n[a]: https://example.org',
+  starAfterList: '- &nbsp;\n\n* bowls\n* jars\n* a single lamp\n\n&nbsp;\n',
+  indentAfterList: '  First paragraph.\n\n- new\n\n  Second paragraph.\n',
+  noBreakSpaceLine: 'A\n \nB\n',
+  boxAndDefinition: '- [x] a\n\n[x]: https://example.org\n',
+  crlf: 'A\r\n\r\nB\r\n',
+  crlfWrapped: 'line one\r\nline two\r\n',
+  touching: '# H\nText\n',
+};
+
+/** Each kind of block that runs to the end of the file, and the line that closes it. */
+export const UNCLOSED: [open: string, close: string][] = [
+  ['```\nfoo', '```'],
+  ['```js\nfoo\n\nbar', '```'],
+  ['`````\n```\nfoo', '`````'],
+  ['~~~\nfoo', '~~~'],
+  ['~~~~ x\n~~~\n```', '~~~~'],
+  ['  ```\n  foo', '```'],
+  ['```', '```'],
+  ['<!-- foo\n\nbar', '-->'],
+  ['<!--', '-->'],
+  ['<?php\nfoo', '?>'],
+  ['<![CDATA[\nfoo', ']]>'],
+  ['<!DOCTYPE\nfoo', '>'],
+  ['<script>\nfoo', '</script>'],
+  ['<pre class="x">\nfoo', '</pre>'],
+  ['<style>\nfoo', '</style>'],
+  ['<TEXTAREA>\nfoo', '</TEXTAREA>'],
+  ['[a]: /x\n```\nfoo', '```'],
+];
+
+/** Blocks that end by themselves, whatever follows. */
+export const ENDED: string[] = [
+  '```\nfoo\n```', '~~~\nfoo\n~~~~', '<!-- foo -->', '<pre>\nfoo</pre>', '<div>\nfoo', 'a <!-- b', '    ```', '---',
+  '- ```\n  foo', '- a\n\n  ~~~\n  foo', '1. <!--\n   foo', '> ```\n> foo', '> <!--\n> foo', '> - ```\n>   foo',
+];
+
+/** Bodies that are hard for the Rust reader to read as this one does. */
+export const READER_BODIES: string[] = [
+  // A definition named like the underlined words: other readers see a link there, and so none around it.
+  '[a [b]{.underline}](https://e.org)\n\n[b]: /x\n',
+  '[[b]{.underline} a](https://e.org) [b]{.smallcaps}\n\n[b]: /x\n',
+  // Brackets after a span are text.
+  '[a]{.underline}(https://e.org)\n',
+  '\\![a]{.underline} b\n',
+  '[a [b [c]{.smallcaps}]{.underline}](https://e.org)\n',
+  // The same definition twice, touching and apart, and inside other blocks.
+  '[x]: /u\n\n[x]: /u\n',
+  '- [x]: /u\n1. [x]: /u\n',
+  '[x]: /u\nText.\n\n> [y]: /v\n',
+  '- [](https://e.org)\n- a\n',
+  '\\\\[a]{.underline} \\\\\\[a\n',
+  'e&#769;\n',
+  // One `~` is no strikethrough, however far away the next one is.
+  '***a***~1~Dn\\&&#84;*[~b~ ~c~]{.underline}* d\n',
+  '- [ ] ***^d^***~1~Dn*[~\\/~ ~zP\\~v~]{.underline}* [m](https://e.org/~ana)\n',
+  // The line after an empty box belongs to its item.
+  '- [ ] \n1\\\n3) # f\nt\n',
+  '- [ ] \nx\n    # y\nz\n',
+  '- [x] a\n- [x] [x](https://e.org)\n\n[x]: /x\n',
+];
