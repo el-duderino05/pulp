@@ -356,6 +356,26 @@ input {
 .fbar .btn-icon[aria-pressed="true"] { background: var(--desk); color: var(--ink); }
 .fbar .btn-icon:focus-visible { outline-color: currentColor; outline-offset: -4px; }
 
+/* Links in the text. The dashed line and the icon mark a broken one, so it never depends on colour. */
+.editor-body .ProseMirror a { color: var(--teal); text-decoration: underline 1px; text-underline-offset: 3px; cursor: pointer; }
+.project-write .editor-body .ProseMirror a { color: var(--ink); text-decoration-color: var(--muted); }
+.editor-body .ProseMirror a:has(.link-broken) { color: var(--ink); text-decoration: none; }
+.link-broken { text-decoration: underline dashed var(--ochre) 2px; text-underline-offset: 4px; }
+.link-icon { margin-left: 3px; color: var(--muted); user-select: none; }
+.link-icon-broken { color: var(--ochre); }
+.link-icon svg { width: 16px; height: 16px; vertical-align: -2px; }
+
+/* What a link can do, placed by the link by LinkCard. */
+.link-card { position: absolute; z-index: 5; width: max-content; max-width: min(330px, 100%); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--hairline); border-radius: 4px; background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-raised); font-family: var(--font-ui); font-size: 14px; line-height: 1.45; animation: fade-in var(--fast) var(--ease); }
+.link-card p { margin: 0; overflow-wrap: anywhere; }
+.link-card-title { display: flex; align-items: center; gap: 8px; font-family: var(--font-doc); font-weight: 600; font-size: 17px; }
+.link-card-title svg { flex: none; }
+.link-card-broken { font-family: var(--font-ui); font-size: 14px; }
+.link-card-broken svg { color: var(--ochre); }
+.link-card .link-card-note { margin: 2px 0 10px; font-size: 13px; color: var(--muted); }
+.link-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.link-card .btn { padding: 0 10px; font-size: 13px; }
+
 /* Write and Revise */
 .slim-bar { box-sizing: border-box; height: 44px; flex-shrink: 0; padding: 0 24px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 @media (max-width: 720px) { .slim-bar { padding: 0 16px; } }

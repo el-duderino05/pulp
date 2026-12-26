@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import type { EditorView } from '@tiptap/pm/view';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import type { ItemType } from '../app/core';
 import { BoldIcon, HeadingIcon, ItalicIcon, ListIcon, OrderedListIcon, StrikeIcon, TaskListIcon, UnderlineIcon } from '../components/Icons';
@@ -39,6 +40,23 @@ export function place(
     top: fits ? Math.max(minTop, start.top - sheet.top - bar.height - 8) : end.bottom - sheet.top + 8,
     left: Math.max(0, Math.min(start.left - sheet.left, sheet.width - bar.width)),
   };
+}
+
+/** Puts `el`, a child of the sheet, over the text from `from` to `to`. */
+export function placeOver(el: HTMLElement | null, view: EditorView, from: number, to: number): void {
+  const sheet = el?.parentElement;
+  if (!el || !sheet) return;
+  const box = sheet.getBoundingClientRect();
+  const hidden = Math.max(0, (sheet.parentElement?.getBoundingClientRect().top ?? box.top) - box.top);
+  const { top, left } = place(
+    view.coordsAtPos(from),
+    view.coordsAtPos(to, -1),
+    box,
+    { width: el.offsetWidth, height: el.offsetHeight },
+    hidden,
+  );
+  el.style.top = `${top}px`;
+  el.style.left = `${left}px`;
 }
 
 export default function FormatBar({ editor, itemType }: { editor: Editor; itemType: ItemType }) {
@@ -86,22 +104,7 @@ export default function FormatBar({ editor, itemType }: { editor: Editor; itemTy
     };
   }, [editor]);
 
-  useLayoutEffect(() => {
-    const el = bar.current;
-    const sheet = el?.parentElement;
-    if (!el || !sheet) return;
-    const box = sheet.getBoundingClientRect();
-    const hidden = Math.max(0, (sheet.parentElement?.getBoundingClientRect().top ?? box.top) - box.top);
-    const { top, left } = place(
-      editor.view.coordsAtPos(selection.from),
-      editor.view.coordsAtPos(selection.to, -1),
-      box,
-      { width: el.offsetWidth, height: el.offsetHeight },
-      hidden,
-    );
-    el.style.top = `${top}px`;
-    el.style.left = `${left}px`;
-  });
+  useLayoutEffect(() => placeOver(bar.current, editor.view, selection.from, selection.to));
 
   if (!show) return null;
   const actions = FORMAT_SETS[itemType];

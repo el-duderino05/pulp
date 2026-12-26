@@ -18,6 +18,8 @@ const win = vi.hoisted(() => ({
   destroy: vi.fn(async () => {}),
   unlisten: vi.fn(),
 }));
+const opener = vi.hoisted(() => ({ openUrl: vi.fn(async (_href: string) => {}) }));
+vi.mock('@tauri-apps/plugin-opener', () => opener);
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({
     onCloseRequested: async (h: (e: CloseEvent) => Promise<void>) => { win.handler = h; return win.unlisten; },
@@ -2073,3 +2075,101 @@ for (const [what, cmd, tryIt] of [
     expect(typable()).toEqual(ALL_OPEN);
   });
 }
+
+// Links. A link's address needs a real ID, so these trees have one.
+const TOMAS = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+const linkTree = (): TreeNode[] => [
+  { id: 'f1', title: 'Manuscript', kind: 'folder', children: [doc('d1', 'Chapter 1')] },
+  { id: 'f2', title: 'Characters', kind: 'folder', children: [{ ...doc(TOMAS, 'Tomás Reis'), itemType: 'profile', profileKind: 'character' }] },
+];
+const linkBody = `[Tomás](pulp:${TOMAS}) left. [Tides](HTTPS://tides.example/a?b=1&copy=2)`;
+const readLinked = ({ id }: { id: string }) => ({ title: `Title ${id}`, body: id === 'd1' ? linkBody : 'Body of the profile' });
+const links = () => bodyBox().querySelectorAll('a');
+
+it('moving the target to the trash shows the link as broken, and restoring mends it', async () => {
+  let trashed = false;
+  const tree = () => (trashed ? linkTree().map((f) => ({ ...f, children: f.children.filter((n) => n.id !== TOMAS) })) : linkTree());
+  const calls = mock({
+    read_document: readLinked,
+    trash_node: () => { trashed = true; return 't1'; },
+    restore_trash_entry: () => { trashed = false; return null; },
+    list_project_trash: () => (trashed ? [{ entryId: 't1', title: 'Tomás Reis', isFolder: false, itemCount: 1, from: 'Characters', deletedAt: '2026-12-26T10:00:00Z' }] : []),
+  }, tree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  expect(document.querySelector('.link-broken')).toBeNull();
+  await user.click(screen.getByRole('treeitem', { name: /Tomás Reis/ }));
+  await screen.findByText('Body of the profile');
+  await user.click(item('Chapter 1'));
+  await screen.findByText('Tomás');
+  act(() => item('Chapter 1').focus());
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  await act(async () => { await runCommand('project.trash'); });
+  expect(sent(calls, 'trash_node').map((c) => c.args.id)).toEqual([TOMAS]);
+  await waitFor(() => expect(document.querySelector('.link-broken')?.textContent).toBe('Tomás'));
+  await act(async () => { await runCommand('project.showTrash'); });
+  await user.click(await screen.findByRole('button', { name: /^Restore/ }));
+  await user.click(screen.getByRole('button', { name: '‹ Back to project' }));
+  await screen.findByText('Tomás');
+  expect(document.querySelector('.link-broken')).toBeNull();
+  expect(sent(calls, 'save_document')).toEqual([]);
+});
+
+it('following a link saves the open text first, then opens the item with the focus in it', async () => {
+  const calls = mock({ read_document: readLinked }, linkTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  await user.type(bodyBox(), '!');
+  await waitFor(() => expect(bodyBox().textContent).toContain('!'));
+  await act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+  await screen.findByText('Body of the profile');
+  const order = calls.map((c) => c.cmd).filter((c) => c === 'save_document' || c === 'read_document');
+  expect(order.slice(-2)).toEqual(['save_document', 'read_document']);
+  expect(sent(calls, 'read_document').pop()!.args.id).toBe(TOMAS);
+  expect(screen.getByRole('treeitem', { name: /Tomás Reis/ }).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(bodyBox());
+});
+
+it('a link stays put when the open text cannot be saved', async () => {
+  const calls = mock({ read_document: readLinked, save_document: () => { throw { code: 'DiskFull', detail: '' }; } }, linkTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  await user.type(bodyBox(), '!');
+  await act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+  await screen.findByRole('alert');
+  expect(sent(calls, 'read_document').every((c) => c.args.id === 'd1')).toBe(true);
+  expect(bodyBox().textContent).toContain('!');
+});
+
+it('a web link opens in the browser; a failure shows the error banner', async () => {
+  mock({ read_document: readLinked }, linkTree);
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tides');
+  opener.openUrl.mockClear();
+  await act(async () => { fireEvent.click(links()[1], { ctrlKey: true }); });
+  // The scheme in lower case: the opener's list of allowed addresses minds the case.
+  expect(opener.openUrl.mock.calls).toEqual([['https://tides.example/a?b=1&copy=2']]);
+  expect(screen.queryByRole('alert')).toBeNull();
+  opener.openUrl.mockRejectedValueOnce('no browser');
+  await act(async () => { fireEvent.click(links()[1], { ctrlKey: true }); });
+  expect((await screen.findByRole('alert')).textContent).toContain('no browser');
+});
+
+it('Ctrl+K opens the card of the link at the cursor, and only while an item is open', async () => {
+  mock({ read_document: readLinked }, linkTree);
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  const command = listCommands().find((c) => c.id === 'editor.link')!;
+  expect(command).toMatchObject({ label: 'command.link', shortcut: 'Ctrl+K' });
+  expect(command.enabled!()).toBe(true);
+  act(() => { fireEvent.click(links()[0]); });
+  act(() => { handleShortcut(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })); });
+  expect(screen.getByRole('dialog', { name: 'Link' }).contains(document.activeElement)).toBe(true);
+  cleanup();
+  mock({}, linkTree);
+  render(<Project opened={opened({ tree: linkTree(), firstDocument: null })} onBack={vi.fn()} />);
+  expect(listCommands().find((c) => c.id === 'editor.link')!.enabled!()).toBe(false);
+});

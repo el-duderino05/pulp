@@ -67,6 +67,8 @@ function pairs(t: Tokens, textMin: number, pigMin: number) {
   add("--on-wax", ["--wax"], textMin);
   add("--ochre", ["--ochre-tint", "--sheet"], textMin);
   add("--flag", ["--sheet"], textMin);
+  // A broken link's dashed line and icon, also in Write mode, where the sheet takes the desk's colour.
+  add("--ochre", ["--sheet", "--desk"], 3);
   // Text-input outline: non-text contrast, WCAG 1.4.11.
   add("--muted", ["--sheet", "--desk", "--panel"], 3);
   for (const p of PIGMENTS) add(p, ["--panel"], pigMin);

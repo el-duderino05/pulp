@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -13,11 +14,13 @@ import ErrorBanner from '../components/ErrorBanner';
 import Editor, { type EditorHandle } from '../editor/Editor';
 import type { SaveState } from '../editor/autosave';
 import { cursorAtEnd } from '../editor/extensions';
+import type { LinkHost } from '../editor/links';
 import { NameSnapshotDialog, SnapshotList } from '../editor/SnapshotDialogs';
 import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
 import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
+import { cleanHref } from '../markdown';
 import ContextMenu from '../components/ContextMenu';
 import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
@@ -26,6 +29,7 @@ import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
+import { useEntries } from './useEntries';
 
 const STATUS: Record<SaveState, 'editor.saved' | 'editor.saving' | 'editor.unsaved'> = {
   saved: 'editor.saved', saving: 'editor.saving', unsaved: 'editor.unsaved', failed: 'editor.unsaved',
@@ -63,6 +67,8 @@ function useNarrow() {
 export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
   const pid = opened.id;
   const [tree, setTree] = useState(opened.tree);
+  const { find: findItem } = useEntries(pid, tree);
+  useEffect(() => { editorRef.current?.linksChanged(); }, [tree]);
   const [selectedId, setSelectedId] = useState<string | null>(opened.firstDocument);
   const [doc, setDoc] = useState<DocumentView | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -98,7 +104,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
-  const focusFirst = useRef(true); // opening a project puts the cursor in its first document, once
+  const focusFirst = useRef(true); // the next item to appear takes the cursor: a project's first document, or a link's target
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
@@ -347,6 +353,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         },
       }),
       registerCommand({
+        id: 'editor.link', label: 'command.link', shortcut: 'Ctrl+K', enabled: () => !!live.current.openId,
+        run: () => editorRef.current?.link(),
+      }),
+      registerCommand({
         id: 'snapshot.save', label: 'snapshot.save', shortcut: 'Ctrl+Shift+S', enabled: () => !!live.current.openId,
         run: withDoc(async () => setNaming(true)),
       }),
@@ -517,6 +527,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     }
     run(`project.${action}`);
   };
+  const links: LinkHost = {
+    find: findItem,
+    show: (id) => { focusFirst.current = true; onAction('open', id); },
+    openWeb: (address) => {
+      // The scheme in lower case: the opener's list of allowed addresses minds the case.
+      const href = cleanHref(address)?.replace(/^\w+/, (scheme) => scheme.toLowerCase());
+      if (href) openUrl(href).catch((e) => setError(friendlyMessage(e)));
+    },
+  };
   const onRename = (id: string, title: string | null) => {
     setRenamingId(null);
     const f = find(live.current.tree, id);
@@ -647,7 +666,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
             </p>
           )}
           {doc && openId && (
-            <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
+            <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc} links={links}
               onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId} closing={quitting}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
               onReady={focusFirst.current ? (ed) => {

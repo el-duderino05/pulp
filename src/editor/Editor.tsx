@@ -14,6 +14,8 @@ import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
+import LinkCard from './LinkCard';
+import { linksChanged, openCard, PulpLinks, type LinkHost } from './links';
 import ProfileFacts, { type FactsHandle } from './ProfileFacts';
 import { nextTitle } from './profileTitle';
 import { ProfileSections, pruneEmptySections, sectionRanges } from './sections';
@@ -23,6 +25,8 @@ import { countWords } from './words';
 export type EditorHandle = {
   flush(): Promise<boolean>; commitTitle(): void; renameTitle(title: string): void;
   focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+  link(): void; // Ctrl+K
+  linksChanged(): void; // items came or went, so other links may be broken now
 };
 
 // Body and facts save on their own; the screen hears about whichever is worse off.
@@ -33,6 +37,7 @@ type Props = {
   project: string;
   id: string;
   doc: DocumentView;
+  links: LinkHost;
   onState: (s: SaveState, error?: unknown) => void;
   onEdited: () => void;
   onWords: (n: number) => void; // debounced, at most every 500 ms
@@ -45,7 +50,7 @@ type Props = {
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, links, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
   const titleRef = useRef<TitleHandle>(null);
   const [held, setHeld] = useState(false); // by `lock`
   const locked = held || closing;
@@ -53,6 +58,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
+  const host = useRef(links);
+  host.current = links;
   const factsRef = useRef<FactsHandle>(null);
   const [removal, setRemoval] = useState<{ n: number; message: string; undo: () => void } | null>(null);
   const removals = useRef(0);
@@ -78,6 +85,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const editor = useEditor({
     extensions: [
       ...pulpExtensions(() => itemType.current),
+      PulpLinks(() => host.current),
       ...(profile ? [ProfileSections.configure({ onSectionMenu: (i, rect) => openMenu.current(i, rect) })] : []),
     ],
     content: parseBody(doc.body),
@@ -133,6 +141,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     lock: (on) => {
       flushSync(() => { setHeld(on); setMenu(null); }); // now: nothing may take typing until the next redraw
     },
+    link: () => { if (editor) openCard(editor.view); },
+    linksChanged: () => { if (editor) linksChanged(editor.view); },
     locked: () => held, // not `closing`: what is on screen is still the newest text
   }), [editor, held]);
 
@@ -220,6 +230,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
         </button>
       )}
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
+      {editor && !locked && <LinkCard editor={editor} host={links} />}
       {removal && !locked && createPortal(
         <UndoNotice key={removal.n} message={removal.message} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
         sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet

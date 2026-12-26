@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import {
   Books, Camera, CaretDown, Cube, ClockCounterClockwise, Cloud, DotsSixVertical, FileText, Folder, Info, ListBullets, ListChecks, ListNumbers, Lock, MapPin, Note, Plus,
-  SidebarSimple, ArrowDown, ArrowUp, PencilSimple, TextB, TextHTwo, TextItalic, TextStrikethrough, TextUnderline, Trash, User, WarningCircle, X,
+  SidebarSimple, ArrowDown, ArrowUp, ArrowUpRight, LinkBreak, PencilSimple, TextB, TextHTwo, TextItalic, TextStrikethrough, TextUnderline, Trash, User, WarningCircle, X,
   type Icon,
 } from '@phosphor-icons/react';
 
@@ -40,3 +40,5 @@ export const TaskListIcon = make(ListChecks);
 export const PencilIcon = make(PencilSimple);
 export const ArrowUpIcon = make(ArrowUp);
 export const ArrowDownIcon = make(ArrowDown);
+export const ArrowUpRightIcon = make(ArrowUpRight);
+export const LinkBreakIcon = make(LinkBreak);
