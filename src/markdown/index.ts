@@ -7,5 +7,6 @@ export { parseBody } from './parse';
 export { serializeBody } from './serialize';
 export { normalizeDoc, UnsupportedContentError } from './normalize';
 export { pulpSchema, checkDoc } from './schema';
+export { cleanHref, itemIdOf } from './href';
 export { MARK_ORDER } from './model';
 export type { PulpDoc, PulpNode, PulpMark, PulpMarkName } from './model';

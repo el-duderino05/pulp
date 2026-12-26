@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
 // Pieces both importers share: which style names mean "quote", and how text runs and marks are built.
 // Straight from model, not the index: the hostile-input tests load this file in plain Node, which cannot run parse.ts.
-import { MARK_ORDER, type PulpMark, type PulpMarkName, type PulpNode } from '../../src/markdown/model';
+import { PLAIN_MARKS, type PlainMarkName, type PulpMark, type PulpNode } from '../../src/markdown/model';
 
 /** LibreOffice ("Quotations", "Quote"), Word in English ("Quote") and in Portuguese ("Citação"), and the intense variants. */
 export const QUOTE_NAME = /^(quotations?|quote|intense ?quote|block ?quotation|cita[cç][aã]o)/i;
 
-/** A mark set as bits, in MARK_ORDER. */
-export const bit = (m: PulpMarkName): number => 1 << MARK_ORDER.indexOf(m);
+/** A mark set as bits, in PLAIN_MARKS order; the importers make no links. */
+export const bit = (m: PlainMarkName): number => 1 << PLAIN_MARKS.indexOf(m);
 
 function marksOf(bits: number): PulpMark[] | undefined {
   let b = bits;
   // The schema forbids these pairs (normalizeDoc resolves them the same way).
   if (b & bit('superscript')) b &= ~bit('subscript');
   if (b & bit('subscript')) b &= ~bit('strike');
-  const marks = MARK_ORDER.filter((m) => b & bit(m)).map((type) => ({ type }));
+  const marks = PLAIN_MARKS.filter((m) => b & bit(m)).map((type) => ({ type }));
   return marks.length > 0 ? marks : undefined;
 }
 

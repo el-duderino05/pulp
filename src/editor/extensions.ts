@@ -21,6 +21,7 @@ import { ReactNodeViewRenderer } from '@tiptap/react';
 import type { ItemType } from '../app/core';
 import { t } from '../i18n/en';
 import { FORMAT_SETS, joinKeepingBreaks, toHeading, type FormatAction } from './formats';
+import { LinkMark } from './links';
 import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
@@ -203,6 +204,7 @@ export function pulpExtensions(itemType: () => ItemType = () => 'document'): Ext
     }),
     Underline.extend(noRules),
     SmallCaps,
+    LinkMark,
     Subscript.extend({ excludes: 'superscript strike subscript', ...noShortcuts }),
     Superscript.extend({ excludes: 'subscript superscript', ...noShortcuts }),
     UndoRedo,

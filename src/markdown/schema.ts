@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { Schema, type MarkSpec, type NodeSpec } from 'prosemirror-model';
+import { cleanHref } from './href';
 import { MARK_ORDER, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
 
 const nodes: Record<string, NodeSpec> = {
@@ -39,6 +40,7 @@ const markSpecs: Record<PulpMarkName, MarkSpec> = {
   strike: { excludes: 'subscript strike' },
   underline: {},
   smallCaps: {},
+  link: { attrs: { href: { validate: 'string' } }, inclusive: false },
   subscript: { excludes: 'superscript strike subscript' },
   superscript: { excludes: 'subscript superscript' },
 };
@@ -68,6 +70,11 @@ function checkNode(node: PulpNode): void {
       if (typeof node.attrs?.markdown !== 'string') throw new TypeError('rawBlock markdown must be a string');
       break;
     case 'text': {
+      for (const m of node.marks ?? []) {
+        if (m.type !== 'link') continue;
+        const href: unknown = m.attrs?.href;
+        if (typeof href !== 'string' || cleanHref(href) !== href) throw new RangeError('link address must be in its saved form');
+      }
       const names = (node.marks ?? []).map((m) => m.type);
       for (const a of names) {
         for (const b of names) {

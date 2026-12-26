@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { checkDoc } from './schema';
-import { MARK_ORDER, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
+import { cleanHref } from './href';
+import { MARK_ORDER, sameMark, type PulpDoc, type PulpMark, type PulpMarkName, type PulpNode } from './model';
 
 export class UnsupportedContentError extends Error {
   constructor(message: string) {
@@ -14,7 +15,7 @@ const NODE_TYPES = new Set([
   'taskList', 'listItem', 'taskItem', 'rawBlock', 'hardBreak', 'text',
 ]);
 
-type Marks = Set<PulpMarkName>;
+type Marks = Map<PulpMarkName, PulpMark>;
 type CharUnit = { kind: 'char'; ch: string; marks: Marks };
 type Unit = CharUnit | { kind: 'break' } | { kind: 'other'; node: PulpNode };
 
@@ -42,12 +43,19 @@ function clampInt(v: unknown, min: number, max: number, fallback: number): numbe
 }
 
 function readMarks(node: PulpNode): Marks {
-  const out: Marks = new Set();
+  const out: Marks = new Map();
   for (const m of node.marks ?? []) {
     if (!(MARK_ORDER as readonly string[]).includes(m.type)) {
       throw new UnsupportedContentError(`unsupported mark type: ${String(m.type)}`);
     }
-    out.add(m.type);
+    if (m.type !== 'link') {
+      out.set(m.type, { type: m.type });
+      continue;
+    }
+    // An address Pulp cannot save loses the link and keeps the words: a throw here would stop autosave.
+    const raw: unknown = m.attrs?.href;
+    const href = typeof raw === 'string' ? cleanHref(raw) : null;
+    if (href !== null) out.set('link', { type: 'link', attrs: { href } });
   }
   return out;
 }
@@ -56,16 +64,17 @@ function hasMark(u: Unit | undefined, mark: PulpMarkName): u is CharUnit {
   return u !== undefined && u.kind === 'char' && u.marks.has(mark);
 }
 
-/** Removes `mark` from whitespace at the start and end of each of its ranges. */
+/** Removes `mark` from whitespace at the start and end of each of its ranges. A link's range ends where its address changes. */
 function trimMark(units: Unit[], mark: PulpMarkName): void {
   let i = 0;
   while (i < units.length) {
-    if (!hasMark(units[i], mark)) {
+    const first = units[i];
+    if (!hasMark(first, mark)) {
       i++;
       continue;
     }
     let end = i;
-    while (hasMark(units[end + 1], mark)) end++;
+    for (let next = units[end + 1]; hasMark(next, mark) && sameMark(next.marks.get(mark), first.marks.get(mark)); next = units[end + 1]) end++;
     let s = i;
     let e = end;
     while (s <= e && WS.test((units[s] as CharUnit).ch)) {
@@ -80,8 +89,8 @@ function trimMark(units: Unit[], mark: PulpMarkName): void {
   }
 }
 
-function markList(marks: Marks): { type: PulpMarkName }[] {
-  return MARK_ORDER.filter((m) => marks.has(m)).map((type) => ({ type }));
+function markList(marks: Marks): PulpMark[] {
+  return MARK_ORDER.flatMap((m) => marks.get(m) ?? []);
 }
 
 function normalizeInline(children: PulpNode[], heading: boolean): PulpNode[] {
@@ -92,13 +101,13 @@ function normalizeInline(children: PulpNode[], heading: boolean): PulpNode[] {
       const text = (child.text ?? '').replace(LONE_SURROGATE, '�').normalize('NFC').replace(/\u0000/g, '�');
       text.split(/\r\n|\r|\n/).forEach((segment, idx) => {
         if (idx > 0) {
-          units.push(heading ? { kind: 'char', ch: ' ', marks: new Set(marks) } : { kind: 'break' });
+          units.push(heading ? { kind: 'char', ch: ' ', marks: new Map(marks) } : { kind: 'break' });
         }
-        for (const ch of segment) units.push({ kind: 'char', ch, marks: new Set(marks) });
+        for (const ch of segment) units.push({ kind: 'char', ch, marks: new Map(marks) });
       });
     } else if (child.type === 'hardBreak') {
       readMarks(child); // validates mark types; a line break carries none
-      units.push(heading ? { kind: 'char', ch: ' ', marks: new Set() } : { kind: 'break' });
+      units.push(heading ? { kind: 'char', ch: ' ', marks: new Map() } : { kind: 'break' });
     } else {
       units.push({ kind: 'other', node: normalizeNode(child) });
     }
@@ -133,7 +142,7 @@ function normalizeInline(children: PulpNode[], heading: boolean): PulpNode[] {
   for (const u of units) {
     if (u.kind === 'char') {
       const marks = markList(u.marks);
-      const key = marks.map((m) => m.type).join(',');
+      const key = JSON.stringify(marks);
       if (cur && curKey === key) {
         cur.text += u.ch;
       } else {

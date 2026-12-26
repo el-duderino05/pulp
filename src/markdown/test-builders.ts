@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { MARK_ORDER, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
+import { MARK_ORDER, PLAIN_MARKS, type PlainMarkName, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
 
 function node(type: string, attrs: Record<string, unknown> | undefined, content: PulpNode[]): PulpNode {
   const n: PulpNode = { type };
@@ -22,9 +22,16 @@ export const task = (checked: boolean, ...blocks: PulpNode[]): PulpNode => node(
 export const br = (): PulpNode => ({ type: 'hardBreak' });
 export const raw = (markdown: string): PulpNode => ({ type: 'rawBlock', attrs: { markdown } });
 
-export function t(text: string, ...marks: PulpMarkName[]): PulpNode {
+/** Text with plain marks; `lk` makes links. */
+export function t(text: string, ...marks: PlainMarkName[]): PulpNode {
   const n: PulpNode = { type: 'text', text };
-  const sorted = MARK_ORDER.filter((m) => marks.includes(m));
+  const sorted = PLAIN_MARKS.filter((m) => marks.includes(m));
   if (sorted.length > 0) n.marks = sorted.map((type) => ({ type }));
   return n;
+}
+
+/** Linked text, with any other marks. */
+export function lk(text: string, href: string, ...marks: PulpMarkName[]): PulpNode {
+  const sorted = MARK_ORDER.filter((m) => m === 'link' || marks.includes(m));
+  return { type: 'text', text, marks: sorted.map((type) => (type === 'link' ? { type, attrs: { href } } : { type })) };
 }

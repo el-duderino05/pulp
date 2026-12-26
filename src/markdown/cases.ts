@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { PulpDoc } from './model';
-import { doc, p, h, quote, ul, ol, li, tasks, task, t, br, raw } from './test-builders';
+import { doc, p, h, quote, ul, ol, li, tasks, task, t, lk, br, raw } from './test-builders';
+
+const ITEM = 'pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 export const CANONICAL_CASES: { name: string; doc: PulpDoc; md: string }[] = [
   { name: 'plain paragraph', doc: doc(p(t('Hello, world.'))), md: 'Hello, world.\n' },
@@ -62,4 +64,26 @@ export const CANONICAL_CASES: { name: string; doc: PulpDoc; md: string }[] = [
   { name: 'formatted bracket text stays text', doc: doc(ul(li(p(t('[x] a', 'bold'))), li(p(t('['), t('x', 'italic'), t('] b'))), li(p(t('x', 'underline'), t(' c'))))),
     md: '- **\\[x\\] a**\n- \\[*x*\\] b\n- [x]{.underline} c\n' },
   { name: 'bracket text inside a task item stays text', doc: doc(tasks(task(false, p(t('[x] a'))), task(true, p(t('[ ] b', 'bold'))))), md: '- [ ] \\[x\\] a\n- [x] **\\[ \\] b**\n' },
+  { name: 'item link', doc: doc(p(lk('Ana', ITEM), t(' left.'))), md: `[Ana](${ITEM}) left.\n` },
+  { name: 'web and mail links', doc: doc(p(lk('a', 'https://e.org/~ana/x_(y)?a=1&b=2'), t(' '), lk('m', 'mailto:a@e.org'))),
+    md: '[a](https://e.org/~ana/x_(y)?a=1&b=2) [m](mailto:a@e.org)\n' },
+  { name: 'accented address', doc: doc(p(lk('a', 'https://pt.wikipedia.org/wiki/Olá'))), md: '[a](https://pt.wikipedia.org/wiki/Olá)\n' },
+  { name: 'escaped link text', doc: doc(p(lk('[x] * y', ITEM))), md: `[\\[x\\] \\* y](${ITEM})\n` },
+  { name: 'link inside bold', doc: doc(p(t('a ', 'bold'), lk('b', ITEM, 'bold'), t(' c', 'bold'))), md: `**a [b](${ITEM}) c**\n` },
+  { name: 'wholly bold link', doc: doc(p(lk('b', ITEM, 'bold'))), md: `**[b](${ITEM})**\n` },
+  { name: 'partly bold link', doc: doc(p(lk('a ', ITEM), lk('b', ITEM, 'bold'), lk(' c', ITEM))), md: `[a **b** c](${ITEM})\n` },
+  { name: 'bold ending inside a link', doc: doc(p(t('a', 'bold'), t(' '), lk('b', ITEM, 'bold'), lk(' c', ITEM))), md: `**a** [**b** c](${ITEM})\n` },
+  { name: 'bold ending inside a link that is all struck through', doc: doc(p(t('a', 'bold', 'strike'), lk('b', ITEM, 'bold', 'strike'), lk(' c', ITEM, 'strike'))),
+    md: `**~~a~~**~~[**b** c](${ITEM})~~\n` },
+  { name: 'underlined link', doc: doc(p(lk('a', ITEM, 'underline'))), md: `[[a](${ITEM})]{.underline}\n` },
+  { name: 'partly underlined link', doc: doc(p(lk('a ', ITEM), lk('b', ITEM, 'underline'), lk(' c', ITEM))), md: `[a [b]{.underline} c](${ITEM})\n` },
+  { name: 'link starting in small caps', doc: doc(p(lk('a', ITEM, 'smallCaps'), lk(' b', ITEM))), md: `[[a]{.smallcaps} b](${ITEM})\n` },
+  { name: 'subscript in a link', doc: doc(p(lk('H', ITEM), lk('2', ITEM, 'subscript'), lk('O', ITEM))), md: `[H~2~O](${ITEM})\n` },
+  { name: 'neighbours with different addresses', doc: doc(p(lk('a', ITEM), lk('b', 'https://e.org'))), md: `[a](${ITEM})[b](https://e.org)\n` },
+  { name: 'link over a line break', doc: doc(p(lk('a', ITEM), br(), lk('b', ITEM))), md: `[a](${ITEM})\\\n[b](${ITEM})\n` },
+  { name: 'exclamation mark before a link', doc: doc(p(t('Look!'), lk('Ana', ITEM), t(' Hi! '), lk('b', ITEM))), md: `Look\\![Ana](${ITEM}) Hi! [b](${ITEM})\n` },
+  { name: 'link in a heading', doc: doc(h(2, t('On '), lk('Ana', ITEM))), md: `## On [Ana](${ITEM})\n` },
+  { name: 'link in a quote', doc: doc(quote(p(lk('Ana', ITEM)))), md: `> [Ana](${ITEM})\n` },
+  { name: 'link in a list', doc: doc(ul(li(p(lk('Ana', ITEM))))), md: `- [Ana](${ITEM})\n` },
+  { name: 'link in a checklist', doc: doc(tasks(task(false, p(lk('Ana', ITEM))), task(true, p(lk('x', ITEM))))), md: `- [ ] [Ana](${ITEM})\n- [x] [x](${ITEM})\n` },
 ];

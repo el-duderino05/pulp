@@ -1,12 +1,12 @@
 # Pulp Markdown
 
-How Pulp writes the text of a document into a Markdown file, and how it reads it back. This is the prose subset for Milestone 1a.
+How Pulp writes the text of a document into a Markdown file, and how it reads it back. This is the prose subset for Milestone 1a, plus checklists and links from Milestone 1b.
 
 ## 1. Scope
 
-This defines the prose subset for Milestone 1a. Later milestones add the rest of the master design (§4.3):
+This defines the prose subset for Milestone 1a, plus checklists and links from Milestone 1b. Later milestones add the rest of the master design (§4.3):
 
-- links, flags, footnotes, citations, maths, tables, images
+- flags, footnotes, citations, maths, tables, images
 - poetry line blocks, profile fields
 
 Until then, those appear in files only as protected blocks (§8).
@@ -46,11 +46,23 @@ One example of each extension:
 | Strikethrough | `strike` | `~~x~~` |
 | Underline | `underline` | `[x]{.underline}` |
 | Small caps | `smallCaps` | `[x]{.smallcaps}` |
+| Link to an item | `link` with `href` | `[x](pulp:<ULID>)` |
+| Link to a web page or mail address | `link` with `href` | `[x](https://…)`, `[x](http://…)`, `[x](mailto:…)` |
 | Subscript | `subscript` | `~x~` |
 | Superscript | `superscript` | `^x^` |
 | Line break | `hardBreak` | `\` at the end of the line |
 
-Marks nest in `MARK_ORDER`, outermost first: bold, italic, strike, underline, smallCaps, subscript, superscript. Subscript and superscript are always innermost.
+Marks nest in `MARK_ORDER`, outermost first: bold, italic, strike, underline, smallCaps, link, subscript, superscript. Subscript and superscript are always innermost.
+
+Links are the one exception to that order. Formatting that covers the whole link goes outside it, and formatting that covers only part of the link goes inside it. Formatting that starts before a link and ends partway through it is closed before the link and opened again inside. A line break ends a link, so a link over a line break is written once on each line.
+
+```markdown
+**a [b](pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV) c**
+
+[a **b** c](pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV)
+
+**a** [**b** c](pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV)
+```
 
 A quote with two paragraphs:
 
@@ -64,6 +76,28 @@ Bold, italic and underline on the same words:
 
 ```markdown
 ***[words]{.underline}***
+```
+
+### 4.1 Link addresses
+
+A link's address is one of these. Anything else is not a link Pulp can edit (§8).
+
+- **An item:** `pulp:` and the item's full 26-character ID, in capitals. It points to an item, never to a folder or a heading.
+- **A web page or mail address:** `https://`, `http://` or `mailto:`, in either case, with something after it.
+
+How an address is saved:
+
+- Spaces at its ends are removed, and it is put in Unicode NFC form.
+- White space, control characters, `<`, `>`, `"` and `\` are percent-encoded (`%20` for a space). Everything else, accents included, stays as it is.
+- `(` and `)` are backslash-escaped, every one of them, when they are not in matching pairs or are nested more than 32 deep.
+- An `&` that would start a character reference, as in `&copy;`, is backslash-escaped.
+
+```markdown
+[a](https://pt.wikipedia.org/wiki/Olá)
+
+[b](https://e.org/x_(y)?a=1&b=2)
+
+[c](https://e.org/x\)y?a\&copy;)
 ```
 
 ## 5. Text and escaping
@@ -128,6 +162,12 @@ When reopened formatting would be read as closing the other of bold and italic t
 
 ```markdown
 ***~~a~~*~~1~~_~~-~~_**
+```
+
+**(f) An exclamation mark before a link.** A `!` right before a link is backslash-escaped, because `![` starts an image.
+
+```markdown
+Look\![Ana](pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV)
 ```
 
 ## 6. Paragraph details
@@ -219,6 +259,12 @@ An ordered list that starts at 9. Item 10 has two paragraphs, so the list is loo
 - Blocks that would run together if Pulp tidied the blank lines between them are kept as one protected block, blank lines and all. Example: a list ending in an empty item, two blank lines, then another list.
 - Blank lines between blocks are written as exactly one.
 - Example: a table, a code block, `_italic_` and a hard-wrapped paragraph each stay as written.
+- **Links that stay protected:** a paragraph is kept as written when it holds
+  - an address that §4.1 doesn't allow (`file:`, `javascript:`, a relative address, `pulp:` with anything but a full ID) or that is not in its saved form;
+  - a link with a title, `[a](https://e.org "t")`;
+  - an address in angle brackets, `[a](<https://e.org>)`, or an autolink, `<https://e.org>`;
+  - a reference link, `[a][r]`;
+  - a link without text, or a link inside a link.
 - **A block that was never closed** (a code fence, an HTML comment, `<script>`, `<pre>`, `<style>`, `<textarea>`, `<?`, `<![CDATA[` or `<!X`) runs to the end of the file. If the writer puts anything after it, Pulp writes its closing mark on a line of its own, so what follows is not read as part of it.
   - The mark matches the opening one: the same number of the same fence characters, `-->`, `</script>` and so on.
   - With nothing after it, the block is written exactly as it was. Empty paragraphs alone are left out, so they don't count.
@@ -240,7 +286,9 @@ These are the exact `normalizeDoc` rules, in plain language:
 
 - Text is put in Unicode NFC form.
 - New lines inside text become line breaks.
-- Formatting never starts or ends on whitespace.
+- Formatting, links included, never starts or ends on whitespace.
+- Neighbouring links stay apart when their addresses differ, and become one link when they are the same.
+- A link's address is put in its saved form (§4.1). A link whose address is not allowed is removed, and its words stay.
 - Subscript and superscript never cover whitespace.
 - Superscript wins over subscript.
 - Strikethrough is removed where it touches subscript.
@@ -254,6 +302,7 @@ For each rule, what the editor has and what is saved (or read back):
 | NFC | `e` followed by a combining acute accent | the single character `é` |
 | New lines become line breaks | the text `a`, a new line character, `b` | `a\` then a new line, then `b` |
 | Formatting never starts or ends on whitespace | bold `bold ` (with a trailing space), then plain `text` | `**bold** text` |
+| A link whose address is not allowed is removed | the word `map` linked to `file:///x` | `map` |
 | Subscript and superscript never cover whitespace | `x`, then superscript `2 ` (with a trailing space), then `y` | `x^2^ y` |
 | Superscript wins over subscript | `2` marked both subscript and superscript | `^2^` |
 | Strikethrough is removed where it touches subscript | `H`, then `2` marked both strikethrough and subscript, then `O` | `H~2~O` (no `~~`) |
