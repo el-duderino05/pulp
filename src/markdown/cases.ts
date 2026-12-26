@@ -211,8 +211,16 @@ export const READER_BODIES: string[] = [
   '\\\\[a]{.underline} \\\\\\[a\n',
   'e&#769;\n',
   // One `~` is no strikethrough, however far away the next one is.
+  '~a~b *~\\+c~*\n',
+  'a~\\.~**[~\\`~]{.smallcaps}**\n',
   '***a***~1~Dn\\&&#84;*[~b~ ~c~]{.underline}* d\n',
   '- [ ] ***^d^***~1~Dn*[~\\/~ ~zP\\~v~]{.underline}* [m](https://e.org/~ana)\n',
+  '~Oe~\t~v~K9 😀~\\}m~ ~z~y\n',
+  '[~TlE~73]{.underline} *~\\+j\\/\\%\\[Z~*\n',
+  // A link inside a link.
+  '[<https://x.org>](https://e.org)\n',
+  '[a <https://x.org> b](https://e.org)\n',
+  '[a <foo:bar> b](https://e.org)\n',
   // The line after an empty box belongs to its item.
   '- [ ] \n1\\\n3) # f\nt\n',
   '- [ ] \nx\n    # y\nz\n',

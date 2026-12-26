@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use pulp_core::id::Id;
@@ -272,6 +273,82 @@ fn pulp_markers_are_no_text_except_in_code() {
 }
 
 #[test]
+fn a_link_inside_a_link_ends_where_it_is_written() {
+    for (body, links) in [
+        (
+            "[<https://x.org>](https://e.org)",
+            &[
+                ("https://e.org", "https://x.org"),
+                ("https://x.org", "https://x.org"),
+            ][..],
+        ),
+        (
+            "[a <https://x.org> b](https://e.org)",
+            &[
+                ("https://e.org", "a https://x.org b"),
+                ("https://x.org", "https://x.org"),
+            ],
+        ),
+        (
+            "[a <foo:bar> b](https://e.org)",
+            &[("https://e.org", "a foo:bar b")],
+        ),
+        (
+            "[a <https://x.org> b](foo:bar)",
+            &[("https://x.org", "https://x.org")],
+        ),
+    ] {
+        let read = check_ranges(body);
+        let links = links.iter().map(|(h, t)| (h.to_string(), t.to_string()));
+        assert_eq!(links_of(&read, 0), links.collect::<Vec<_>>(), "{body}");
+    }
+}
+
+#[test]
+fn autolinks_are_read_as_written() {
+    for (body, text) in [
+        ("<https://e.org/~a~b>", "https://e.org/~a~b"),
+        ("<https://e.org/^a^b> x^2^", "https://e.org/^a^b x2"),
+    ] {
+        assert_eq!(check_ranges(body).blocks[0].text, text);
+    }
+    let named = format!("[<https://e.org> H~2~O]\n\n[<https://e.org> H~2~O]: pulp:{ID}\n");
+    assert!(
+        check_ranges(&named)
+            .links
+            .iter()
+            .any(|l| l.target == item())
+    );
+}
+
+#[test]
+fn code_spans_point_at_the_code() {
+    type Runs = &'static [(&'static str, Range<usize>)];
+    let cases: [(&str, Runs); 8] = [
+        ("`a`", &[("a", 1..2)]),
+        ("`` ` ``", &[("`", 3..4)]),
+        ("`` ` ` ``", &[("` `", 3..6)]),
+        ("x `` ` `` y", &[("x ", 0..2), ("`", 5..6), (" y", 9..11)]),
+        ("`  a `", &[(" a", 2..4)]),
+        ("`  `", &[("  ", 1..3)]),
+        ("`a\n</PRE>`", &[("a", 1..2), (" ", 2..3), ("</PRE>", 3..9)]),
+        (
+            "> `a\n> </PRE>`",
+            &[("a", 3..4), (" ", 4..5), ("</PRE>", 7..13)],
+        ),
+    ];
+    for (body, expected) in cases {
+        let read = check_ranges(body);
+        let block = &read.blocks[0];
+        let runs = block.runs.iter();
+        let runs: Vec<_> = runs
+            .map(|r| (&block.text[r.text.clone()], r.source.clone()))
+            .collect();
+        assert_eq!(runs, expected, "{body:?}");
+    }
+}
+
+#[test]
 fn accents_join_the_letter_before_them_but_not_across_a_link() {
     let body = "e&#769; **e**&#769; [e](https://e.org)&#769;";
     let read = check_ranges(body);
@@ -314,6 +391,10 @@ fn odd_text_never_panics() {
         "<b",
         "```",
         "![",
+        "<https://x.org>",
+        "<foo:bar>",
+        "[a <https://x.org/~b~> ",
+        "`` ` ``",
     ];
     for a in pieces {
         for b in pieces {

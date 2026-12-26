@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Reads a Pulp Markdown body as plain text, headings and links, for search and "Links here".
-//! It never writes: src/markdown is the only writer, and tests/reader.rs holds the two readers together.
+//! It never writes: src/markdown is the only writer. tests/reader.rs checks that both read the same in
+//! what Pulp can edit.
+//!
+//! shortcut: beside a link definition in a quote or list item, the blocks may differ, because
+//! pulldown-cmark lets the next line continue the definition's paragraph. `> [x]: /u\nE\n> F` is the
+//! paragraphs `E` and `F` in the editor and one here, `E F`. No words or links are lost. Upgrade when
+//! something needs the exact blocks there: it takes another block parser.
 
 use std::borrow::Cow;
 use std::iter::once;
@@ -23,6 +29,10 @@ pub enum BlockKind {
 }
 
 /// A piece of a block's text and where it stands in the body, both as byte ranges.
+///
+/// To write to the body: a run whose text differs from its source, such as `©` for `&copy;`, can only be
+/// replaced whole or not at all. A run may also be protected text although its block is a `Paragraph`:
+/// code spans are.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     pub text: Range<usize>,
@@ -79,7 +89,8 @@ pub fn read_body(body: &str) -> BodyText {
         open: None,
         seen: Vec::new(),
         item_starts: false,
-        in_code: false,
+        verbatim: false,
+        open_links: Vec::new(),
         last_end: 0,
     };
     for (event, range) in Parser::new_ext(reader.parsed, OPTIONS).into_offset_iter() {
@@ -137,8 +148,8 @@ fn hide_other_marks(parsed: &mut Cow<str>) {
     // Without strikethrough, every `~` outside code and addresses is in a text event.
     let options = OPTIONS.difference(Options::ENABLE_STRIKETHROUGH);
     let mut item_starts = false;
-    // Whether the text being read is also the address, or the name of its definition.
-    let mut is_address = false;
+    // Up to where text is also the address of a link, or the name of its definition.
+    let mut address_end = 0;
     for (event, range) in Parser::new_ext(parsed, options).into_offset_iter() {
         let at_item_start = item_starts;
         item_starts = match event {
@@ -159,9 +170,10 @@ fn hide_other_marks(parsed: &mut Cow<str>) {
                 link_type:
                     LinkType::Autolink | LinkType::Email | LinkType::Shortcut | LinkType::Collapsed,
                 ..
-            }) => is_address = true,
-            Event::End(TagEnd::Link) => is_address = false,
-            Event::Text(text) if !is_address && parsed.get(range.clone()) == Some(&*text) => {
+            }) => address_end = address_end.max(range.end),
+            Event::Text(text)
+                if range.start >= address_end && parsed.get(range.clone()) == Some(&*text) =>
+            {
                 hidden.extend(lone_tildes(parsed, range).map(|at| (at, "^")));
             }
             _ => {}
@@ -218,7 +230,11 @@ struct Reader<'a> {
     seen: Vec<Range<usize>>,
     /// Whether the next block is the first of a list item.
     item_starts: bool,
-    in_code: bool,
+    /// Whether text is read as written, with none of Pulp's markers: in a code block or an autolink.
+    verbatim: bool,
+    /// The links being read, outermost first: their index in the block's `links`, or `None` for an
+    /// address Pulp makes no link of. An autolink may stand inside another link.
+    open_links: Vec<Option<usize>>,
     /// Where the last text ended in the source.
     last_end: usize,
 }
@@ -232,7 +248,7 @@ impl Reader<'_> {
             }
             Event::Start(tag @ (Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::TableCell)) => {
                 self.start(BlockKind::Other, range);
-                self.in_code = matches!(tag, Tag::CodeBlock(_));
+                self.verbatim = matches!(tag, Tag::CodeBlock(_));
             }
             Event::Start(tag @ (Tag::Item | Tag::BlockQuote(_))) => {
                 self.close();
@@ -253,33 +269,34 @@ impl Reader<'_> {
                 | TagEnd::Item,
             ) => {
                 self.close();
-                self.in_code = false;
+                self.verbatim = false;
                 self.item_starts = false;
             }
-            Event::Start(Tag::Link { dest_url, .. }) => {
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url,
+                ..
+            }) => {
                 let block = self.inline(&range);
-                if let Some(target) = link_target(&dest_url) {
-                    let at = block.chars.len();
-                    // Its end is set by the end event; links do not nest.
-                    block.links.push((target, at..usize::MAX));
-                }
+                let at = block.chars.len();
+                let index = link_target(&dest_url).map(|target| {
+                    block.links.push((target, at..at));
+                    block.links.len() - 1
+                });
+                self.open_links.push(index);
+                self.verbatim = matches!(link_type, LinkType::Autolink | LinkType::Email);
             }
             Event::End(TagEnd::Link) => {
-                if let Some(block) = &mut self.open
-                    && let Some((_, text)) = block.links.last_mut()
+                self.verbatim = false;
+                if let Some(index) = self.open_links.pop().flatten()
+                    && let Some(block) = &mut self.open
+                    && let Some((_, text)) = block.links.get_mut(index)
                 {
-                    text.end = text.end.min(block.chars.len());
+                    text.end = block.chars.len();
                 }
             }
-            Event::Text(text) => self.text(&text, range, !self.in_code),
-            Event::Code(code) => {
-                // The code itself, without its backticks, unless a line break inside became a space.
-                let range = match self.parsed.get(range.clone()).and_then(|s| s.find(&*code)) {
-                    Some(at) => range.start + at..range.start + at + code.len(),
-                    None => range,
-                };
-                self.text(&code, range, false);
-            }
+            Event::Text(text) => self.text(&text, range, !self.verbatim),
+            Event::Code(code) => self.code(&code, range),
             Event::Html(html) | Event::InlineHtml(html) => self.text(&html, range, false),
             Event::SoftBreak => self.line_break(' ', range),
             Event::HardBreak => self.line_break('\n', range),
@@ -341,6 +358,44 @@ impl Reader<'_> {
                 plain: false,
                 dropped: false,
             }));
+        }
+    }
+
+    /// The code in a code span. What the source has and `code` does not is passed over: the backticks, a
+    /// space beside them, and the marks of a quote after a line break.
+    fn code(&mut self, code: &str, range: Range<usize>) {
+        self.last_end = range.end;
+        let (body, parsed) = (self.body, self.parsed);
+        let written = parsed.get(range.clone()).unwrap_or("");
+        let ticks = written.len() - written.trim_start_matches('`').len();
+        let mut at = range.start + ticks;
+        let inside = written.get(ticks..written.len() - ticks).unwrap_or("");
+        let is_space = |c: char| c == ' ' || c == '\n';
+        if inside.starts_with(is_space) && inside.ends_with(is_space) && !inside.trim().is_empty() {
+            at += 1;
+        }
+        let block = self.inline(&range);
+        for c in code.chars() {
+            let rest = parsed.get(at..range.end).unwrap_or("");
+            // A line break is a space in `code`.
+            let found = rest.find(|w| w == c || w == '\n' && c == ' ');
+            let (c, source) = match found.and_then(|skipped| {
+                let start = at + skipped;
+                Some((body.get(start..)?.chars().next()?, start))
+            }) {
+                Some((original, start)) => {
+                    let c = if c == ' ' { c } else { original };
+                    (c, start..start + c.len_utf8())
+                }
+                None => (c, range.clone()),
+            };
+            at = source.end;
+            block.chars.push(Char {
+                c,
+                source,
+                plain: false,
+                dropped: false,
+            });
         }
     }
 
