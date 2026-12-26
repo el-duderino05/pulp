@@ -7,6 +7,7 @@ use crate::id::Id;
 use crate::profile::{ProfileField, ProfileNames, profile_facts, profile_kind};
 use crate::project::Project;
 use crate::reader::{BodyText, read_body};
+use crate::search::Folded;
 use crate::storage::Storage;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -20,6 +21,8 @@ pub struct IndexedItem {
     /// Empty unless the item is a profile.
     pub fields: Vec<ProfileField>,
     pub body: BodyText,
+    /// Of all the above, for `search`.
+    pub(crate) folded: Folded,
 }
 
 impl IndexedItem {
@@ -31,13 +34,15 @@ impl IndexedItem {
         } else {
             (Vec::new(), Vec::new())
         };
+        let body = read_body(&item.body);
         IndexedItem {
+            folded: Folded::new(&header.title, &names, &fields, &body),
             title: header.title.clone(),
             item_type: header.item_type,
             profile_kind: profile_kind(header),
             names,
             fields,
-            body: read_body(&item.body),
+            body,
         }
     }
 }

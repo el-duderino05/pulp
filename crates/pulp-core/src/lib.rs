@@ -14,6 +14,7 @@ pub mod project;
 pub mod reader;
 pub mod reconcile;
 pub mod schema;
+pub mod search;
 pub mod storage;
 pub mod text;
 pub mod trash;
