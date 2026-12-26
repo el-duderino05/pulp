@@ -1583,6 +1583,39 @@ it('a title typed while the window close waits for a rename is kept', async () =
   expect(win.destroy).toHaveBeenCalledOnce();
 });
 
+// A second title is committed while the first is still being saved; the next step must wait for both.
+async function secondTitleWhileFirstSaves(ctx: { calls: { cmd: string; args: any }[]; jobs: { ok: () => void }[] }) {
+  await waitFor(() => expect(ctx.jobs).toHaveLength(1));
+  fireEvent.change(field('Title'), { target: { value: 'The keeper' } });
+  fireEvent.keyDown(field('Title'), { key: 'Enter' });
+  await act(async () => { ctx.jobs[0].ok(); });
+  await settle();
+  expect(sent(ctx.calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana', 'The keeper']);
+}
+
+it('the window waits for a second title committed while the first is being saved', async () => {
+  const { jobs, rename_node } = heldRenames();
+  const { calls, user } = await setupProfile({ rename_node });
+  await user.type(field('First name'), 'Ana');
+  const { closing } = await startClose();
+  await secondTitleWhileFirstSaves({ calls, jobs });
+  expect(win.destroy).not.toHaveBeenCalled();
+  await act(async () => { jobs[1].ok(); await closing; });
+  expect(win.destroy).toHaveBeenCalledOnce();
+});
+
+it('a move to the trash waits for a second title committed while the first is being saved', async () => {
+  const { jobs, rename_node } = heldRenames();
+  const { calls, user } = await setupProfile({ rename_node });
+  await user.type(field('First name'), 'Ana');
+  item('Chapter 1').focus();
+  await user.keyboard('{Delete}');
+  await secondTitleWhileFirstSaves({ calls, jobs });
+  expect(sent(calls, 'trash_node')).toEqual([]);
+  await act(async () => { jobs[1].ok(); });
+  await waitFor(() => expect(sent(calls, 'trash_node')).toHaveLength(1));
+});
+
 it('another name typed while the window close waits for a rename is saved', async () => {
   const { calls, release } = await closingWithHeldRename();
   fireEvent.change(field('Other names'), { target: { value: 'Nita' } });
@@ -1917,3 +1950,126 @@ it('quitting anyway after a failed save takes no more typing, and gives the item
   expect(typable()).toEqual(ALL_OPEN);
   expect(field('Occupation').value).toBe('Keeper');
 });
+
+// --- The instant between an item being ready and being drawn ---
+
+// Lets go of what the screen waits for, then runs a command before React has drawn the result.
+async function beforeTheRedraw(ready: () => void, command: string) {
+  await act(async () => {
+    ready();
+    await new Promise((r) => setTimeout(r, 20)); // the action ends; act() keeps its redraw back
+    void runCommand(command);
+    await new Promise((r) => setTimeout(r, 20));
+  });
+}
+const HOLD = () => new Promise<never>(() => {}); // never answers, so what is on screen stays to be looked at
+
+for (const [what, command, cmd] of [['Back', 'nav.library', 'close_project'], ['the trash', 'project.trash', 'trash_node']] as const) {
+  it(`${what}, asked for before a newly opened item is drawn, locks the new item`, async () => {
+    const held = { ready: () => {} };
+    const { calls, user } = await setupProfile({
+      read_document: (a) => (a.id === 'd1' ? profile('Mine', 'Ana')
+        : new Promise((r) => { held.ready = () => r({ title: 'Title d2', body: 'Body of d2' }); })),
+      [cmd]: HOLD,
+    }, 'Ana', 'Mine');
+    await user.click(item('Chapter 2'));
+    await waitFor(() => expect(sent(calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+    await beforeTheRedraw(() => held.ready(), command);
+    expect(sent(calls, cmd)).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: 'Title d2' })).toBeTruthy();
+    expect(typable()).toEqual(D2_LOCKED);
+  });
+
+  it(`${what}, asked for before a restored item is drawn, locks the restored item`, async () => {
+    const held = { ready: () => {} };
+    let restored = false;
+    const { calls, user } = await setupProfile({
+      list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+      restore_snapshot: () => { restored = true; return null; },
+      read_document: () => (restored ? new Promise((r) => { held.ready = () => r(profile('Mine', 'Old')); }) : profile('Mine', 'Ana')),
+      [cmd]: HOLD,
+    }, 'Ana', 'Mine');
+    await act(async () => { await runCommand('snapshot.list'); });
+    await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+    await waitFor(() => expect(sent(calls, 'read_document')).toHaveLength(2));
+    await beforeTheRedraw(() => held.ready(), command);
+    expect(sent(calls, cmd)).toHaveLength(1);
+    expect(field('First name').value).toBe('Old');
+    expect(typable()).toEqual(ALL_LOCKED);
+  });
+
+  it(`${what}, asked for before the item is drawn again after the trash screen, locks it`, async () => {
+    const held = { ready: () => {}, on: false };
+    const { calls, user } = await setupProfile({
+      read_document: () => (held.on ? new Promise((r) => { held.ready = () => r(profile('Mine', 'Ana')); }) : profile('Mine', 'Ana')),
+      [cmd]: HOLD,
+    }, 'Ana', 'Mine');
+    await act(async () => { await runCommand('project.showTrash'); });
+    held.on = true;
+    await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+    await waitFor(() => expect(sent(calls, 'read_document')).toHaveLength(2));
+    await beforeTheRedraw(() => held.ready(), command);
+    expect(sent(calls, cmd)).toHaveLength(1);
+    expect(typable()).toEqual(ALL_LOCKED);
+  });
+}
+
+// --- An action that fails takes back only its own lock ---
+
+type User = ReturnType<typeof userEvent.setup>;
+const restoreFirst = async (user: User) => {
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+};
+const pressBack = (user: User) => user.click(screen.getByRole('button', { name: t('project.back') }));
+
+for (const [what, cmd, tryIt] of [
+  ['Back whose snapshot fails', 'take_snapshot', pressBack],
+  ['Back whose close fails', 'close_project', pressBack],
+  ['restore that fails', 'restore_snapshot', restoreFirst],
+] as const) {
+  const start = async () => {
+    const failing = new Set<string>();
+    const refuse = (name: string, answer: () => unknown = () => null) => () => {
+      if (failing.has(name)) throw { code: 'Locked', detail: '' };
+      return answer();
+    };
+    let restored = false;
+    const ctx = await setupProfile({
+      list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+      take_snapshot: refuse('take_snapshot'),
+      close_project: refuse('close_project'),
+      restore_snapshot: refuse('restore_snapshot', () => { restored = true; return null; }),
+      read_document: refuse('read_document', () => profile('Mine', restored ? 'Old' : 'Ana')),
+    }, 'Ana', 'Mine');
+    await ctx.user.type(field('Occupation'), 'x'); // gives Back something to snapshot
+    const fail = async () => {
+      const before = sent(ctx.calls, cmd).length;
+      failing.add(cmd);
+      await tryIt(ctx.user);
+      await waitFor(() => expect(sent(ctx.calls, cmd)).toHaveLength(before + 1));
+      await settle();
+    };
+    return { ...ctx, failing, fail };
+  };
+
+  it(`a ${what} gives an ordinary item back`, async () => {
+    const { fail } = await start();
+    await fail();
+    expect(typable()).toEqual(ALL_OPEN);
+  });
+
+  it(`a ${what} does not unlock the old text a failed re-read left on screen`, async () => {
+    const { user, failing, fail } = await start();
+    failing.add('read_document');
+    await restoreFirst(user);
+    await screen.findByRole('alert');
+    expect(typable()).toEqual(ALL_LOCKED);
+    await fail();
+    expect(typable()).toEqual(ALL_LOCKED);
+    failing.clear();
+    await user.click(item('Chapter 1')); // never locked for good
+    await waitFor(() => expect(field('First name').value).toBe('Old'));
+    expect(typable()).toEqual(ALL_OPEN);
+  });
+}
