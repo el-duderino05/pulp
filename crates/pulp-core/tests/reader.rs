@@ -187,6 +187,7 @@ fn finds_links_in_protected_text() {
         (format!("[a][r]\n\n[r]: pulp:{ID}\n"), "a"),
         (format!("- [a] b\n\n[a]: pulp:{ID}\n"), "a"),
         (format!("- [x], b\n\n[x]: pulp:{ID}\n"), "x"),
+        (format!("[H~2~O]\n\n[H~2~O]: pulp:{ID}\n"), "H2O"),
     ] {
         let read = check_ranges(&body);
         assert_eq!(read.links.len(), 1, "{body}");
@@ -253,6 +254,21 @@ fn definitions_code_and_html_are_searchable() {
     let read = check_ranges("[r]: /x\nText.\n");
     let texts: Vec<&str> = read.blocks.iter().map(|b| b.text.as_str()).collect();
     assert_eq!(texts, ["[r]: /x", "Text."]);
+}
+
+#[test]
+fn pulp_markers_are_no_text_except_in_code() {
+    for (body, text) in [
+        ("| [lamp]{.underline} H~2~O |\n|---|\n", "lamp H2O"),
+        ("a `</PRE>` `~b~`\n", "a </PRE> ~b~"),
+        ("```\n[a]{.underline} ~b~\n```\n", "[a]{.underline} ~b~\n"),
+        ("- [x] a\n", "a"),
+    ] {
+        assert_eq!(check_ranges(body).blocks[0].text, text);
+    }
+    // The box is no box outside a list item.
+    let read = check_ranges("-\n\n[x] a\n");
+    assert_eq!(read.blocks.last().unwrap().text, "[x] a");
 }
 
 #[test]

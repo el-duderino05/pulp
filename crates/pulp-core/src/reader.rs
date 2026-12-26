@@ -79,6 +79,7 @@ pub fn read_body(body: &str) -> BodyText {
         open: None,
         seen: Vec::new(),
         item_starts: false,
+        in_code: false,
         last_end: 0,
     };
     for (event, range) in Parser::new_ext(reader.parsed, OPTIONS).into_offset_iter() {
@@ -136,7 +137,8 @@ fn hide_other_marks(parsed: &mut Cow<str>) {
     // Without strikethrough, every `~` outside code and addresses is in a text event.
     let options = OPTIONS.difference(Options::ENABLE_STRIKETHROUGH);
     let mut item_starts = false;
-    let mut in_address = false;
+    // Whether the text being read is also the address, or the name of its definition.
+    let mut is_address = false;
     for (event, range) in Parser::new_ext(parsed, options).into_offset_iter() {
         let at_item_start = item_starts;
         item_starts = match event {
@@ -154,11 +156,12 @@ fn hide_other_marks(parsed: &mut Cow<str>) {
                 hidden.extend([(range.start, "{"), (range.end - 1, "}")]);
             }
             Event::Start(Tag::Link {
-                link_type: LinkType::Autolink | LinkType::Email,
+                link_type:
+                    LinkType::Autolink | LinkType::Email | LinkType::Shortcut | LinkType::Collapsed,
                 ..
-            }) => in_address = true,
-            Event::End(TagEnd::Link) => in_address = false,
-            Event::Text(text) if !in_address && parsed.get(range.clone()) == Some(&*text) => {
+            }) => is_address = true,
+            Event::End(TagEnd::Link) => is_address = false,
+            Event::Text(text) if !is_address && parsed.get(range.clone()) == Some(&*text) => {
                 hidden.extend(lone_tildes(parsed, range).map(|at| (at, "^")));
             }
             _ => {}
@@ -215,6 +218,7 @@ struct Reader<'a> {
     seen: Vec<Range<usize>>,
     /// Whether the next block is the first of a list item.
     item_starts: bool,
+    in_code: bool,
     /// Where the last text ended in the source.
     last_end: usize,
 }
@@ -226,8 +230,9 @@ impl Reader<'_> {
             Event::Start(Tag::Heading { level, .. }) => {
                 self.start(BlockKind::Heading(level as u8), range)
             }
-            Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::TableCell) => {
-                self.start(BlockKind::Other, range)
+            Event::Start(tag @ (Tag::CodeBlock(_) | Tag::HtmlBlock | Tag::TableCell)) => {
+                self.start(BlockKind::Other, range);
+                self.in_code = matches!(tag, Tag::CodeBlock(_));
             }
             Event::Start(tag @ (Tag::Item | Tag::BlockQuote(_))) => {
                 self.close();
@@ -246,7 +251,11 @@ impl Reader<'_> {
                 | TagEnd::HtmlBlock
                 | TagEnd::TableCell
                 | TagEnd::Item,
-            ) => self.close(),
+            ) => {
+                self.close();
+                self.in_code = false;
+                self.item_starts = false;
+            }
             Event::Start(Tag::Link { dest_url, .. }) => {
                 let block = self.inline(&range);
                 if let Some(target) = link_target(&dest_url) {
@@ -262,16 +271,10 @@ impl Reader<'_> {
                     text.end = text.end.min(block.chars.len());
                 }
             }
-            Event::Text(text) => {
-                let plain = self
-                    .open
-                    .as_ref()
-                    .is_none_or(|b| b.kind != BlockKind::Other);
-                self.text(&text, range, plain);
-            }
+            Event::Text(text) => self.text(&text, range, !self.in_code),
             Event::Code(code) => {
                 // The code itself, without its backticks, unless a line break inside became a space.
-                let range = match self.body.get(range.clone()).and_then(|s| s.find(&*code)) {
+                let range = match self.parsed.get(range.clone()).and_then(|s| s.find(&*code)) {
                     Some(at) => range.start + at..range.start + at + code.len(),
                     None => range,
                 };
@@ -385,7 +388,7 @@ impl Reader<'_> {
     }
 
     fn add_definition(&mut self, range: Range<usize>) {
-        let piece = &self.body[range.clone()];
+        let piece = self.body.get(range.clone()).unwrap_or("");
         // What stands before the bracket marks a quote or a list item.
         let Some(open) = piece.find('[').filter(|_| piece.contains("]:")) else {
             return;
