@@ -72,7 +72,7 @@
 - `href.ts`: `itemIdOf(href: string): string | null` (`/^pulp:([0-7][0-9A-HJKMNP-TV-Z]{25})$/`); `cleanHref(raw: string): string | null`; `writeHref(href: string): string`.
 - `MARK_ORDER` becomes `bold, italic, strike, underline, smallCaps, link, subscript, superscript`.
 - `PulpMark = { type: Exclude<PulpMarkName, 'link'> } | { type: 'link'; attrs: { href: string } }`.
-- `links.ts`: `export const LinkMark` (TipTap mark `link`, attr `href`, `inclusive: false`, `parseHTML` on `a[href]` with `getAttrs` returning `false` when `cleanHref` is null; renders `<a href draggable="false">`).
+- `links.ts`: `export const LinkMark` (TipTap mark `link`, attr `href`, `inclusive: false`, `parseHTML` on `a[href]` with `getAttrs` returning `false` when `cleanHref` is null; renders `<a href draggable="false">`). The mark carries its own small plugin that prevents `click` and `auxclick` on links, so no editor or preview can ever navigate away from Pulp.
 - `test-builders.ts`: `lk(text: string, href: string, ...marks: PulpMarkName[]): PulpNode`.
 
 - [ ] **Step 1: Write the failing tests** (`ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV'`)
@@ -110,7 +110,7 @@
     - `a link does not cover spaces at its edges`;
     - `a bad address loses the link and keeps the words`: `normalizeDoc` of a `link` with `href: 'file:///x'`, with `href: null` and with no `attrs` returns plain text and **does not throw** (a throw here would stop autosave).
   - `arbitrary.ts`: text nodes carry a link about one time in five, with an href from `pulp:ID`, a second ULID, `https://e.org/x_(y)`, `https://e.org/a)b`, `https://e.org/?a&copy;`, `https://e.org/Olá~^_*`. `arbMarkdown` fragments gain `[a](pulp:ID)` and `](https://e.org)`.
-  - `extensions.test.ts`: the schema parity tests need no edit and must fail once `pulpSchema` has the mark; add `pasted HTML keeps web links and drops unsafe ones`: `<a href="https://e.org">a</a> <a href="file:///x">b</a>` → `a` linked, `b` plain.
+  - `extensions.test.ts`: the schema parity tests need no edit and must fail once `pulpSchema` has the mark; add `pasted HTML keeps web links and drops unsafe ones`: `<a href="https://e.org">a</a> <a href="file:///x">b</a>` → `a` linked, `b` plain. Add `a link never navigates by itself`: in a **non-editable** editor built with only `pulpExtensions()`, `click` and `auxclick` on a web link are `defaultPrevented`.
 
 - [ ] **Step 2: Run and see them fail.** `npx vitest run src/markdown src/editor/extensions.test.ts` → failures for `href.ts` and for every new case.
 
@@ -213,6 +213,7 @@ All derive `Debug, Clone, PartialEq`. TypeScript: `agreementRow(md: string): Row
 - [ ] **Step 3: Implement.**
   - `scan` keeps its signature. A crate-private `scan_items` returns `Vec<(ScannedItem, ItemFile)>` from the one read; `scan` maps over it. `open` builds `content` from those files by path after `reconcile`, reading again only where the file's ID differs from the index's.
   - `sync_content`: drop entries not in `index`; read those in `touched` or absent; an unreadable file has no entry.
+  - Checked on 2026-12-26: Step 1 lists every public method that changes an item. `create_folder`, `reorder`, `snapshot` and `thin_history` change none.
   - Call it as the **last step on success** of each method listed in Step 1, with the changed IDs, and with `&[]` at the end of the crate-private `restore`. The rollback of a failed `undo_operation` calls it with the group's IDs, because the steps already undone have updated the index.
   - `describe` uses `opened_tree()` only for a project that has just been opened, and `title_of` reads the index first. `tree()` and the reopened-session path keep reading files: `unreadable_header_uses_file_stem` pins that, and must pass unedited.
 - [ ] **Step 4: Run and pass.** `cargo test --workspace`.
@@ -321,7 +322,7 @@ export const PulpLinks: (host: () => LinkHost) => Extension;   // clicks, keys, 
   - `Ctrl+click and Ctrl+Enter follow`: `show` gets the ID and no card appears. A web link calls `openWeb` with the exact address.
   - `Ctrl+Enter in a checklist`: in a link it follows and the box stays as it was; elsewhere in the item it ticks.
   - `the webview never follows a link itself`: `click` and `auxclick` on the `<a>` are `defaultPrevented`, with and without Ctrl, for item, web and broken links.
-  - `Ctrl+K in a link opens the card with the first button focused`; Tab reaches each button; Escape closes it and returns focus to the text.
+  - `Ctrl+K in a link opens the card with the first button focused`; Tab reaches each button; Escape closes it and returns focus to the text. This is the keyboard way to a broken link's explanation (spec §3.3), so the card's text is its `aria-describedby`.
   - `Unlink keeps the words`: the link is gone, other formatting stays, one undo brings it back.
   - `a broken link says so`: class `link-broken`, an icon at its end, the explanation as its `title` and in the card, no “Show beside”; following it opens the card. After `linksChanged()` with a host that finds the ID, it is a normal link, and the text was never changed (no update event, nothing saved).
   - `a web address dropped on the text becomes a link`: `dataTransfer` with only `text/uri-list` inserts the address as linked text at the drop point; with `text/html` the page's own words are linked; a `file:` address inserts nothing; a drag from inside the editor still moves text.
@@ -394,7 +395,7 @@ export const PulpLinks: (host: () => LinkHost) => Extension;   // clicks, keys, 
     - lists items with their type word and sentences, the link's words marked; the heading is “Links here · 2”, and “Mentioned in · 3” on a profile; the count is announced;
     - empty: “No links here yet.” and “Type [[ in any text to link to this page.”;
     - choosing a sentence calls `onOpen(id, place)`; it reloads when `version` rises, and a slow earlier answer never replaces a newer one;
-    - `preview`: title, type, facts and body, read-only; *Open* and a back arrow; inside it a click on an item link previews that item and a web link calls `openWeb`; a preview whose item disappears goes back to the list;
+    - `preview`: title, type, facts and body, read-only; *Open* and a back arrow; inside it a click on an item link previews that item and a web link calls `openWeb`, with `click` and `auxclick` always `defaultPrevented`; a preview whose item disappears goes back to the list;
     - a failed load shows the friendly message inside the panel.
   - `Project.test.tsx`: following a link opens the panel on the preview with unsaved typing intact; Ctrl+\ toggles it and calls `set_panel_open`; a project reopens with its remembered state; choosing a sentence opens the item with those words selected; choosing one in the item already open does not reload it; after the paragraph was edited, the item opens with no selection and no error.
 - [ ] **Step 2: Run and see them fail.** `npx vitest run src/editor/findPlace.test.ts src/screens`.
@@ -496,5 +497,6 @@ export const PulpLinks: (host: () => LinkHost) => Extension;   // clicks, keys, 
   7. The whole flow by keyboard alone.
 - [ ] **Step 4: Run everything** in the CI list under Global Constraints, clippy included.
 - [ ] **Step 5: Commit** — `docs: guide and test list for links and search`.
+- [ ] **Step 6: Ask Gonçalo before pushing or opening a pull request.** The plan is done when CI is green on Windows, macOS and Ubuntu.
 
 **Not in this plan** (spec §7 and later plans): replace and rename from profile (Plan 3); the setting that turns `[[` off (Plan 4); archived labels (Plan 4); links to headings; editing in the panel; "Appears in".
