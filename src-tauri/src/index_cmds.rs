@@ -147,8 +147,7 @@ mod tests {
                 out.insert(path.clone(), Vec::new());
                 files(&path, out);
             } else {
-                // The lock file cannot be read while it is held on Windows.
-                let bytes = std::fs::read(&path).unwrap_or_default();
+                let bytes = std::fs::read(&path).unwrap();
                 out.insert(path, bytes);
             }
         }
