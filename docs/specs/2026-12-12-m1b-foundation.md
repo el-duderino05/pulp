@@ -151,9 +151,9 @@ An in-memory index per open project, owned by `pulp-core` (search is a core func
 
 ---
 
-## 5. Screens (Plan 2; final look set by the approved mockups)
+## 5. Screens (Plan 2; final look and the eight decisions of 2026-12-26 in `docs/design/m1b-plan2-mockups.html`)
 
-- **Link picker:** typing `[[` (or pressing Ctrl+K) opens a list under the cursor, filtered as the writer types (fuzzy match on title, profile names and nicknames), showing each item's type icon and folder. Enter inserts a link whose text is the picked title, or the selected text if text was selected. Escape closes it and leaves `[[` as typed. If nothing matches, the last row offers "Create note…" and "Create profile…" with that name, which creates the item and links to it. The `[[` trigger is a device setting (Settings screen in Plan 4), because `[` needs AltGr on Portuguese, Spanish, French and German keyboards (master §18.4). Ctrl+K always works.
+- **Link picker:** typing `[[` (or pressing Ctrl+K) opens a list under the cursor, filtered as the writer types (fuzzy match on title, profile names and nicknames), showing each item's type icon and folder. Enter inserts a link whose text is the picked title, or the selected text if text was selected. Escape closes it and leaves `[[` as typed. If nothing matches, the list offers "New character", "New place", "New item" and "New note" with that name, which creates the item in its usual folder and links to it without opening it (decided by Gonçalo on 2026-12-26). The `[[` trigger is a device setting (Settings screen in Plan 4), because `[` needs AltGr on Portuguese, Spanish, French and German keyboards (master §18.4). Ctrl+K always works.
 - **Following a link:** Ctrl+click or Ctrl+Enter on a link opens the target in the side panel. A plain click just places the cursor, so editing link text stays easy.
 - **Side panel (Ctrl+\\):** shows the current item's "Links here" (or "Mentioned in"), and, after following a link, the linked item as a **read-only preview** with an "Open" button that opens it in the main editor. Editing in the panel waits for split view (Milestone 4).
 - **Search (Ctrl+Shift+F):** a project search pane with the query box, type filters and grouped results. Choosing a result opens the item with the match selected. Replace is added to this same pane in Plan 3.
