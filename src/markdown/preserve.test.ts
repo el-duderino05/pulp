@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseBody } from './parse';
 import { serializeBody } from './serialize';
-import { doc, h, p, t, raw, ul, li } from './test-builders';
+import { doc, h, p, t, raw, ul, li, tasks, task } from './test-builders';
 
 const kept = (md: string) => expect(serializeBody(parseBody(md))).toBe(md);
 
@@ -25,6 +25,19 @@ describe('content Pulp does not understand', () => {
     ['heading attributes', '# Title {#intro}\n'],
     ['list inside a quote', '> - a\n'],
     ['heading inside a list', '- # h\n'],
+    ['list mixing task and plain items', '- [ ] a\n- b\n'],
+    ['mixed list nested in a checklist', '- [ ] a\n  - [x] b\n  - c\n'],
+    ['capital X task', '- [X] a\n'],
+    ['empty task', '- [ ]\n'],
+    ['empty task with a trailing space', '- [ ] \n'],
+    ['task with its text on the next line', '- [ ] \n  a\n'],
+    ['task with two spaces after the box', '- [ ]  a\n'],
+    ['task with a tab after the box', '- [ ]\ta\n'],
+    ['numbered task', '1. [ ] a\n'],
+    ['task box in a paragraph', '[ ] a\n'],
+    ['task box before a setext heading', '- [ ] a\n  ===\n'],
+    ['task holding a second box', '- [ ] [x] a\n'],
+    ['checklist inside a quote', '> - [ ] a\n'],
     ['body that is only &nbsp;', '&nbsp;\n'],
   ])('%s is kept as written', (_name, md) => {
     const d = parseBody(md);
@@ -126,6 +139,12 @@ describe('content Pulp does not understand', () => {
   test('a line holding only U+00A0 is not blank', () => {
     expect(parseBody('A\n \nB\n')).toEqual(doc(raw('A\n \nB')));
     kept('A\n \nB\n');
+  });
+
+  test('a link reference called x does not take over a ticked box', () => {
+    const md = '- [x] a\n\n[x]: https://example.org\n';
+    expect(parseBody(md)).toEqual(doc(tasks(task(true, p(t('a')))), raw('[x]: https://example.org')));
+    kept(md);
   });
 
   test('CRLF input is read as LF', () => {

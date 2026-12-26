@@ -11,7 +11,7 @@ export class UnsupportedContentError extends Error {
 
 const NODE_TYPES = new Set([
   'doc', 'paragraph', 'heading', 'blockquote', 'bulletList', 'orderedList',
-  'listItem', 'rawBlock', 'hardBreak', 'text',
+  'taskList', 'listItem', 'taskItem', 'rawBlock', 'hardBreak', 'text',
 ]);
 
 type Marks = Set<PulpMarkName>;
@@ -164,6 +164,9 @@ function normalizeNode(node: PulpNode): PulpNode {
     case 'orderedList':
       out.attrs = { start: clampInt(node.attrs?.start, 0, 999_999_999, 1) };
       break;
+    case 'taskItem':
+      out.attrs = { checked: node.attrs?.checked === true };
+      break;
     case 'rawBlock': {
       // Blank lines at the edges would add blank lines between blocks; checkDoc rejects a non-string.
       const markdown = node.attrs?.markdown;
@@ -184,7 +187,7 @@ function normalizeNode(node: PulpNode): PulpNode {
     content = normalizeInline(children, node.type === 'heading');
   } else {
     content = children.map(normalizeNode).filter((c) => !isEmptyRaw(c));
-    if ((node.type === 'doc' || node.type === 'listItem') && content.length === 0) {
+    if ((node.type === 'doc' || node.type === 'listItem' || node.type === 'taskItem') && content.length === 0) {
       content = [{ type: 'paragraph' }];
     }
   }

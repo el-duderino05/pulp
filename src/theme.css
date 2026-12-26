@@ -206,7 +206,7 @@ input {
 .btn-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; min-height: 36px; padding: 0; border: none; border-radius: 3px; background: transparent; color: inherit; cursor: pointer; }
 .btn-icon:hover { background: var(--teal-tint); }
 .btn:disabled { opacity: 0.5; cursor: default; }
-@media (pointer: coarse) { .btn, .btn-icon, .menu button, .field input, .row input, .dialog input { min-height: 44px; } .btn-icon { width: 44px; } }
+@media (pointer: coarse) { .btn, .btn-icon, .field input, .row input, .dialog input { min-height: 44px; } .btn-icon { width: 44px; } }
 .tag { display: inline-block; padding: 4px 12px; border-radius: 999px; background: var(--teal-tint); color: var(--teal); font-size: 13px; border: none; font-family: inherit; cursor: pointer; }
 .actions { display: flex; justify-content: flex-end; gap: 12px; }
 .error { color: var(--ochre); font-size: 14px; }
@@ -240,6 +240,7 @@ input {
 .menu { position: absolute; right: 20px; top: 48px; z-index: 10; list-style: none; margin: 0; padding: 4px; background: var(--sheet); border-radius: 3px; box-shadow: var(--shadow-raised); min-width: 180px; }
 .menu button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; text-align: left; border: none; background: none; color: var(--ink); padding: 0 12px; border-radius: 3px; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { background: var(--teal-tint); }
+.menu button:disabled { opacity: 0.5; background: none; cursor: default; }
 /* The veil stays dark in every theme, Dark included. */
 .scrim { position: fixed; inset: 0; background: rgb(36 33 29 / 45%); display: flex; align-items: center; justify-content: center; z-index: 20; animation: fade-in var(--fast) var(--ease); }
 [data-theme="dark"] .scrim, [data-theme="dark"] .drawer-scrim { background: rgb(0 0 0 / 40%); }
@@ -270,8 +271,13 @@ input {
 @keyframes drawer-in { from { transform: translateX(-100%); } }
 .slim-bar > .btn-icon:first-child { margin-left: -8px; }
 .project-name { font-family: var(--font-doc); font-weight: 600; font-size: 17px; background: none; border: none; padding: 0; color: var(--ink); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-add { display: flex; gap: 8px; padding: 8px 16px 12px; }
-.project-add .btn { flex: 1; padding: 0 8px; }
+.project-add { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 16px 12px; }
+.project-add .btn { justify-content: flex-start; width: 100%; padding: 0 8px; font-size: 13px; }
+.project-add .btn[aria-expanded="true"] { background: var(--teal-tint); border-color: var(--teal); }
+.add-profile { position: relative; }
+.add-profile .btn svg:last-child { margin-left: auto; }
+.add-profile .menu { left: 0; right: auto; top: calc(100% + 4px); }
+.add-profile .menu button:focus { background: var(--teal-tint); } /* the preselected kind shows even when the menu was opened by mouse */
 .project-tree { flex: 1; overflow: auto; padding: 0 8px; }
 .tree { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .tree-wrap { position: relative; }
@@ -288,10 +294,19 @@ input {
 .tree-menu .menu { position: static; width: 200px; }
 .project-trash, .project-foot { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; } /* .project-foot: Project trash, restyled in Task 8 */
 .trash-link { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0; border: none; background: none; font-size: 14px; color: var(--ink); cursor: pointer; }
+@media (pointer: coarse) { .menu button, .back, .trash-link { min-height: 44px; } } /* after the 36px each one sets */
 .project-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .project-scroll { flex: 1; padding: 24px 24px 48px; display: flex; justify-content: center; align-items: flex-start; overflow: auto; }
-.project-scroll article { box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: var(--shadow-soft); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
+.project-scroll article { position: relative; box-sizing: border-box; width: 100%; max-width: calc(66ch + 96px); padding: 48px; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-doc); font-size: 18px; border-radius: 2px; box-shadow: var(--shadow-soft); transition: box-shadow var(--slow) var(--ease), background-color var(--slow) var(--ease); }
 .project-scroll h1 { margin: 0; font-family: var(--font-doc); font-weight: 600; font-size: 28px; }
+/* The sheet's title: a textarea that looks like the heading around it. It shares one grid cell with a hidden copy of its
+   text, which sets the height (field-sizing is missing from WebKitGTK and older WKWebView). */
+.title-grow { display: grid; grid-template-columns: minmax(0, 1fr); }
+.title-grow::after { content: attr(data-value) " "; visibility: hidden; }
+.title-grow::after, .title-field { grid-area: 1 / 1; margin: 0; padding: 0; border: none; font: inherit; line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; }
+.title-field { display: block; width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box; resize: none; overflow: hidden; border-radius: 3px; background: transparent; color: inherit; caret-color: var(--teal); }
+@media (pointer: coarse) { .title-field { min-height: 44px; } }
+.kind-line { margin: 0 0 -8px; display: flex; align-items: center; gap: 8px; font-family: var(--font-ui); font-size: 13px; color: var(--muted); }
 .eyebrow { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .doc-text { margin: 0; font-family: var(--font-doc); font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
 .banner-info, .banner-error { margin: 12px 24px 0; padding: 12px 16px; border-radius: 3px; font-size: 14px; line-height: 1.5; display: flex; align-items: flex-start; gap: 12px; }
@@ -325,6 +340,21 @@ input {
 
 .editor-body .ProseMirror { outline: none; font-family: var(--font-doc); font-size: 18px; line-height: 1.6; caret-color: var(--teal); min-height: 40vh; }
 .editor-body .ProseMirror p { margin: 0 0 16px; }
+.editor-body ul[data-type="taskList"] { list-style: none; padding: 0; }
+.editor-body ul[data-type="taskList"] > li { display: flex; gap: 4px; }
+.editor-body ul[data-type="taskList"] > li > div { flex: 1; min-width: 0; }
+/* Done: the item's own text only. Items nested under it are siblings of that paragraph and keep their state. */
+.editor-body ul[data-type="taskList"] > li[data-checked="true"] > div > p { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+/* The box is centred on the first line of text; its click area is 36px (44px for touch) without making the line taller. */
+.editor-body ul[data-type="taskList"] > li > label { --hit: 36px; position: relative; flex: none; display: flex; align-items: center; justify-content: center; width: var(--hit); height: var(--hit); margin: calc((1.6em - var(--hit)) / 2) 0; cursor: pointer; }
+.editor-body ul[data-type="taskList"] > li > label > input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--teal); cursor: pointer; }
+@media (pointer: coarse) { .editor-body ul[data-type="taskList"] > li > label { --hit: 44px; } }
+
+/* The floating formatting bar (DESIGN.md §6.1), placed over the selection by FormatBar. */
+.fbar { position: absolute; z-index: 5; display: flex; flex-wrap: wrap; gap: 2px; width: max-content; max-width: 100%; box-sizing: border-box; padding: 3px; border-radius: 3px; background: var(--ink); color: var(--desk); box-shadow: var(--shadow-soft); animation: fade-in var(--fast) var(--ease); }
+.fbar .btn-icon:hover { background: transparent; box-shadow: inset 0 0 0 1px var(--desk); }
+.fbar .btn-icon[aria-pressed="true"] { background: var(--desk); color: var(--ink); }
+.fbar .btn-icon:focus-visible { outline-color: currentColor; outline-offset: -4px; }
 
 /* Write and Revise */
 .slim-bar { box-sizing: border-box; height: 44px; flex-shrink: 0; padding: 0 24px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
@@ -333,7 +363,55 @@ input {
 .mode-group { display: inline-flex; gap: 4px; }
 .mode-group button { min-width: 72px; padding: 0 12px; border: none; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; cursor: pointer; }
 .mode-group button[aria-pressed="true"] { background: var(--teal-tint); color: var(--ink); font-weight: 600; }
-.project-write .project-scroll h1 { display: none; } /* the title is in the slim bar */
+.project-write .project-scroll h1, .project-write .kind-line { display: none; } /* the title is in the slim bar */
+.project-write .profile-facts { display: none; } /* Write is the text alone; hidden, so a pending save still happens */
+
+/* A profile's names and fields: label and value in two columns, one above the other when narrow. */
+.profile-facts { display: flex; flex-direction: column; align-items: flex-start; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+.facts { display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: 16px; align-self: stretch; margin: 0; }
+.facts-row { display: contents; }
+.facts-group { grid-column: 1 / -1; margin: 16px 0 2px; font-size: 12px; color: var(--muted); }
+.facts:first-of-type .facts-group { margin-top: 0; }
+.facts-label, .facts-value { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 37px; margin: 0; border-bottom: 1px solid var(--hairline); }
+.facts-label { color: var(--muted); }
+.facts-value { overflow-wrap: anywhere; }
+.facts-input { flex: 1; min-width: 0; min-height: 36px; box-sizing: border-box; font: inherit; color: inherit; caret-color: var(--teal); background: transparent; border: none; border-radius: 3px; padding: 0 4px; }
+.facts-input::placeholder { color: var(--muted); }
+.facts .btn-icon.facts-grip { margin-left: -40px; cursor: grab; } /* in the sheet's margin, so labels line up and keep their width */
+.facts .btn-icon { flex: none; color: var(--muted); }
+.facts-grip:disabled, .facts .btn-icon:disabled, .add-field:disabled { opacity: 0.5; cursor: default; }
+.facts-tags { flex-wrap: wrap; row-gap: 12px; padding: 6px 0; }
+.facts-label .facts-input { padding-left: 0; }
+.facts-tags .facts-input { flex-basis: 120px; }
+.name-tag { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; max-width: 100%; padding-left: 10px; border: 1px solid var(--hairline); border-radius: 999px; font-size: 13px; }
+span.name-tag:not(:has(button)) { padding-right: 10px; }
+.name-tag .btn-icon { margin-block: -6px; } /* the pill stays 24 px; the target stays full size */
+.add-field { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.project-main { position: relative; }
+.undo-notice { position: absolute; left: 50%; bottom: 16px; z-index: 15; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; white-space: nowrap; padding: 6px 6px 6px 16px; border-radius: 3px; background: var(--sheet); color: var(--ink); box-shadow: var(--shadow-raised); font-family: var(--font-ui); font-size: 14px; }
+@media (pointer: coarse) { .facts-tags { row-gap: 20px; padding: 10px 0; } .name-tag .btn-icon { margin-block: -10px; } .facts .btn-icon.facts-grip { margin-left: -48px; } .facts-input { min-height: 44px; } .facts-label, .facts-value { min-height: 45px; } .add-field { min-height: 44px; } }
+@media (max-width: 720px) {
+  .facts { grid-template-columns: minmax(0, 1fr); }
+  .facts-label { min-height: 24px; margin-top: 6px; border-bottom: none; font-size: 13px; }
+}
+/* A profile's sections. The "…" and "Empty" are decorations in the text. */
+.editor-wrap { position: relative; }
+.profile-body .editor-body h2 { margin: 28px 0 8px; font: 600 22px/1.25 var(--font-doc); padding-right: 40px; overflow-wrap: anywhere; }
+.section-tools { position: relative; height: 0; margin-top: 28px; }
+.profile-body .editor-body .section-tools + h2 { margin-top: 0; }
+.section-tools .section-menu { position: absolute; right: -8px; top: -4px; color: var(--muted); user-select: none; }
+.section-empty { display: flex; align-items: center; min-height: 36px; margin: -4px 0 0; padding: 0 8px 0 0; border: none; border-radius: 3px; background: none; font: italic 18px/1.6 var(--font-doc); color: var(--muted); cursor: pointer; user-select: none; }
+.section-anchor { position: absolute; font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+.section-anchor .menu button { font: inherit; }
+.section-anchor .menu { top: 0; right: 0; width: max-content; }
+.section-anchor li:last-child { border-top: 1px solid var(--hairline); }
+.menu-hint { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.add-section { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; min-height: 36px; font-family: var(--font-ui); font-size: 14px; }
+.add-section:disabled { opacity: 0.5; cursor: default; }
+.project-write .section-menu, .project-write .section-empty, .project-write .add-section { display: none; }
+@media (pointer: coarse) { .section-empty, .add-section, .section-anchor .menu button { min-height: 44px; } .profile-body .editor-body h2 { padding-right: 48px; } }
+/* A reason has no button and more to say, so it wraps. */
+.undo-notice.reason { width: max-content; max-width: calc(100% - 32px); box-sizing: border-box; white-space: normal; padding: 10px 16px; }
 /* Write: the sheet's shadow and edge fade to the desk colour. */
 .project-write .project-scroll article { box-shadow: none; background-color: var(--desk); background-image: var(--grain); }
 

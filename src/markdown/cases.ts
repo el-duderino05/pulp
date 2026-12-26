@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { PulpDoc } from './model';
-import { doc, p, h, quote, ul, ol, li, t, br, raw } from './test-builders';
+import { doc, p, h, quote, ul, ol, li, tasks, task, t, br, raw } from './test-builders';
 
 export const CANONICAL_CASES: { name: string; doc: PulpDoc; md: string }[] = [
   { name: 'plain paragraph', doc: doc(p(t('Hello, world.'))), md: 'Hello, world.\n' },
@@ -49,4 +49,17 @@ export const CANONICAL_CASES: { name: string; doc: PulpDoc; md: string }[] = [
   { name: 'reopened mark switches character', doc: doc(p(t('a', 'bold', 'italic', 'strike'), t('1', 'bold', 'strike'), t('-', 'bold', 'italic', 'strike'))),
     md: '***~~a~~*~~1~~_~~-~~_**\n' },
   { name: 'mark opened inside underline', doc: doc(p(t('a', 'underline'), t('b', 'underline', 'bold'))), md: '[a]{.underline}**[b]{.underline}**\n' },
+  { name: 'checklist', doc: doc(tasks(task(false, p(t('Buy rope'))), task(true, p(t('Ask Dona Rosa'))))), md: '- [ ] Buy rope\n- [x] Ask Dona Rosa\n' },
+  { name: 'checklist after bullets', doc: doc(ul(li(p(t('a')))), tasks(task(false, p(t('b'))))), md: '- a\n\n* [ ] b\n' },
+  { name: 'bullets after a checklist', doc: doc(tasks(task(false, p(t('a')))), ul(li(p(t('b')))), tasks(task(true, p(t('c'))))), md: '- [ ] a\n\n* b\n\n- [x] c\n' },
+  { name: 'nested checklist', doc: doc(tasks(task(false, p(t('Trip')), tasks(task(true, p(t('Tickets'))))))), md: '- [ ] Trip\n  - [x] Tickets\n' },
+  { name: 'checklist nested with other lists', doc: doc(ul(li(p(t('a')), tasks(task(true, p(t('b')), ol(1, li(p(t('c')))), ul(li(p(t('d'))))))))),
+    md: '- a\n  - [x] b\n    1. c\n    - d\n' },
+  { name: 'loose checklist', doc: doc(tasks(task(false, p(t('a'), br(), t('b')), p(t('c'))), task(true, p(t('d'))))), md: '- [ ] a\\\n  b\n\n  c\n\n- [x] d\n' },
+  { name: 'empty task item', doc: doc(tasks(task(false, p()), task(true, p()))), md: '- [ ] &nbsp;\n- [x] &nbsp;\n' },
+  { name: 'bracket text stays text', doc: doc(ul(li(p(t('[ ] not a task'))))), md: '- \\[ \\] not a task\n' },
+  { name: 'bracket text stays text in a paragraph', doc: doc(p(t('[ ] a')), p(t('- [ ] b')), p(t('- [x] c'))), md: '\\[ \\] a\n\n\\- \\[ \\] b\n\n\\- \\[x\\] c\n' },
+  { name: 'formatted bracket text stays text', doc: doc(ul(li(p(t('[x] a', 'bold'))), li(p(t('['), t('x', 'italic'), t('] b'))), li(p(t('x', 'underline'), t(' c'))))),
+    md: '- **\\[x\\] a**\n- \\[*x*\\] b\n- [x]{.underline} c\n' },
+  { name: 'bracket text inside a task item stays text', doc: doc(tasks(task(false, p(t('[x] a'))), task(true, p(t('[ ] b', 'bold'))))), md: '- [ ] \\[x\\] a\n- [x] **\\[ \\] b**\n' },
 ];

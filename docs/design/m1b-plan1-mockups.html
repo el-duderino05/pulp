@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulp: notes and profiles mockups</title>
+<link rel="stylesheet" href="assets/fonts.css">
+<link rel="stylesheet" href="assets/phosphor-light.css">
+<style>
+:root{color-scheme:light dark;--pg:light-dark(#E9E4DA,#171513);--pgink:light-dark(#24211D,#ECE6DA);--pgmuted:light-dark(#5F5950,#A99F91);--pgteal:light-dark(#2F5D62,#86B7B5);
+--g1:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42 0 0 0 0 .35 0 0 0 0 .27 0 0 0 .9 -.35'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.32'/></svg>");
+--g2:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .42 0 0 0 0 .35 0 0 0 0 .27 0 0 0 .9 -.4'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='.14'/></svg>")}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--g1),var(--pg);color:var(--pgink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif}
+main{max-width:1240px;margin:0 auto;padding:40px 20px 80px}
+h1,h2{font-family:Gelasio,Georgia,serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:26px;margin-top:56px}
+.lede{max-width:68ch;color:var(--pgmuted);margin:12px 0 0}
+.nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:20px 0 0;font-size:15px}.nav a{color:var(--pgteal)}
+.cap{max-width:72ch;color:var(--pgmuted);margin:8px 0 16px;font-size:15px}
+.note{font-size:13px;color:var(--pgmuted);margin-top:6px}
+.fitw{position:relative;overflow:hidden;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.12),0 18px 40px rgba(0,0,0,.12)}
+.fit{width:1180px;transform-origin:0 0;position:absolute;top:0;left:0}
+/* themes */
+.t-light{--desk:#ECE7DE;--panel:#E5DFD3;--sheet:#FBF9F4;--ink:#24211D;--muted:#5F5950;--hair:#D6CFC2;--teal:#2F5D62;--tint:#D7E2DF;--wax:#6E2420;--onwax:#FBF3EE;--ochre:#7E5410;--otint:#F3E7CC;--sh:0 1px 2px rgba(70,50,30,.08),0 10px 30px rgba(70,50,30,.10);
+--p1:#96691A;--p2:#A04B2A;--p3:#9A5850;--p4:#62764F;--p5:#56683F;--p6:#556B80;--p7:#76506B;--p8:#6E5B48}
+.t-dark{--desk:#1E1B18;--panel:#24201C;--sheet:#2B2723;--ink:#ECE6DA;--muted:#A99F91;--hair:#3A342E;--teal:#86B7B5;--tint:#2C3B3A;--wax:#9C3A32;--onwax:#FBF3EE;--ochre:#DDAE58;--otint:#3A3020;--sh:0 1px 2px rgba(0,0,0,.3),0 10px 30px rgba(0,0,0,.35);
+--p1:#D2A54E;--p2:#D27A58;--p3:#CF928A;--p4:#9DB38C;--p5:#8FA272;--p6:#8EA4BA;--p7:#B48BA8;--p8:#AE9984}
+.app{color:var(--ink);font:14px/1.45 "Atkinson Hyperlegible",system-ui,sans-serif;background:var(--g1),var(--desk);display:grid;height:700px;overflow:hidden;position:relative}
+.app i[class^=ph]{font-size:18px;line-height:1;vertical-align:-3px}
+.panel{background:var(--g1),var(--panel);padding:14px 10px;overflow:hidden}
+.pname{display:flex;align-items:center;gap:8px;padding:4px 8px 12px;font:600 17px Gelasio,serif}
+.pname i{color:var(--muted)}.pname .sp{flex:1}
+.tree{list-style:none;margin:0;padding:0}.tree li{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:3px;white-space:nowrap}
+.tree li.sel{background:var(--tint);color:var(--ink);box-shadow:inset 2px 0 0 var(--teal)}
+.tree .d1{padding-left:24px}.tree .d2{padding-left:40px}.tree .grp{margin-top:10px;color:var(--muted);font-size:12px;height:24px}
+.tree .w{margin-left:auto;font-size:12px;color:var(--muted)}
+.c1{color:var(--p1)}.c2{color:var(--p2)}.c3{color:var(--p3)}.c4{color:var(--p4)}.c5{color:var(--p5)}.c6{color:var(--p6)}.c7{color:var(--p7)}.c8{color:var(--p8)}.cm{color:var(--muted)}
+.mid{display:flex;flex-direction:column;overflow:hidden}
+.bar{display:flex;align-items:center;gap:6px;height:48px;padding:0 16px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--hair);border-radius:3px;overflow:hidden;font-size:13px}.seg span{padding:4px 12px}.seg .on{background:var(--tint);color:var(--teal);font-weight:700}
+.ib{width:34px;height:34px;display:inline-grid;place-items:center;border-radius:3px}.ib.on{color:var(--teal);background:var(--tint)}
+.grow{flex:1}.saved{font-size:13px;display:flex;align-items:center;gap:4px}
+.desk{flex:1;overflow:hidden;padding:8px 40px 0;display:flex;justify-content:center}
+.sheet{background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:2px;width:640px;padding:56px 72px;position:relative;font:18px/1.6 Gelasio,serif;color:var(--ink)}
+.sheet h3{font:600 28px/1.15 Gelasio,serif;margin:0 0 6px}.sheet .meta{font:13px "Atkinson Hyperlegible",sans-serif;color:var(--muted);margin-bottom:28px}
+.sheet p{margin:0 0 14px}
+mark.selx{background:var(--tint);color:inherit}
+mark.com{background:none;border-bottom:2px solid var(--p1);color:inherit}
+.fbar{position:absolute;display:flex;gap:2px;background:var(--ink);color:var(--desk);border-radius:3px;padding:3px;box-shadow:var(--sh);font:14px sans-serif}
+.fbar span{width:30px;height:28px;display:grid;place-items:center}.fbar i{color:var(--desk)}
+.marg{position:absolute;right:-34px;color:var(--p1)}
+.side{background:var(--g1),var(--panel);padding:18px 18px;overflow:hidden}
+.side h4{font:600 22px Gelasio,serif;margin:0}.lab{font-size:12px;color:var(--muted);margin:16px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--hair);border-radius:99px;padding:1px 10px;font-size:12px;display:inline-flex;gap:4px;align-items:center}
+.lst{list-style:none;margin:0;padding:0}.lst li{display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--hair);align-items:center}.lst li span:last-child{margin-left:auto;color:var(--muted);font-size:12px}
+a.ln{color:var(--teal);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.btn{font:inherit;font-size:14px;height:36px;padding:0 14px;border-radius:3px;border:1px solid var(--hair);background:var(--sheet);color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.btn.main{background:var(--wax);color:var(--onwax);border-color:var(--wax);font-weight:700}
+.btn.out{background:none;border-color:var(--muted)}
+.err{display:flex;gap:10px;border:1px solid var(--ochre);background:var(--otint);color:var(--ink);border-radius:3px;padding:10px 12px;font-size:14px}.err i{color:var(--ochre);font-size:20px!important}
+/* write */
+.write{grid-template-rows:1fr 34px}.write .desk{padding-top:56px}
+.write .sheet{box-shadow:none;background:transparent;padding:0;width:620px}
+.tgt{display:flex;align-items:center;gap:12px;padding:0 24px;color:var(--muted);font-size:12px}.tgt .tr{flex:0 0 160px;height:3px;background:var(--hair);border-radius:2px}.tgt .tr b{display:block;height:100%;width:62%;background:var(--teal);border-radius:2px}
+.fade{position:absolute;top:14px;right:20px;color:var(--muted);opacity:.45;font-size:12px;display:flex;gap:10px;align-items:center}
+/* library */
+.lib{grid-template-rows:64px 1fr 40px;height:440px}
+.top{display:flex;align-items:center;gap:12px;padding:0 32px}
+.word{font:600 26px Gelasio,serif;color:var(--teal);margin-right:auto}
+.books{display:flex;gap:28px;padding:24px 48px;align-items:flex-end;flex-wrap:wrap}
+.book{width:170px;height:240px;background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:2px 3px 3px 2px;position:relative;padding:20px 16px 14px 28px;display:flex;flex-direction:column}
+.book:before{content:"";position:absolute;left:0;top:0;bottom:0;width:12px;background:var(--sp);border-radius:2px 0 0 2px}
+.book b{font:600 19px/1.2 Gelasio,serif}.book small{color:var(--muted);font-size:12px}.book .ft{margin-top:auto;font-size:12px;color:var(--muted)}
+.book.new{background:none;box-shadow:none;border:1px dashed var(--muted);align-items:center;justify-content:center;color:var(--muted);padding:16px}.book.new:before{display:none}
+.foot{display:flex;align-items:center;gap:6px;padding:0 32px;color:var(--muted);font-size:13px}
+/* board */
+.board{grid-template-rows:48px 1fr;height:520px}.cards{position:relative}
+.card{position:absolute;width:190px;background:var(--g2),var(--sheet);box-shadow:var(--sh);border-radius:3px;padding:12px 14px 12px;font-size:13px;border-top:4px solid var(--pc,var(--hair))}
+.card b{display:block;font:600 15px Gelasio,serif;margin-bottom:4px}
+.cards svg{position:absolute;inset:0;width:100%;height:100%}
+/* phones */
+.phones{display:flex;flex-wrap:wrap;gap:28px}
+.ph{width:330px;height:680px;border-radius:30px;padding:10px;background:#141210;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+.ph .app{height:100%;border-radius:22px;grid-template-rows:52px 1fr}
+.ph .bar{padding:0 10px}.ph .sheet{width:100%;box-shadow:none;padding:24px 22px;font-size:17px;border-radius:0}.ph .desk{padding:0}
+.drawer{position:absolute;inset:0;display:flex}.drawer .panel{width:82%;box-shadow:4px 0 24px rgba(0,0,0,.18);padding-top:20px}.drawer .dim{flex:1;background:rgba(20,15,10,.35)}
+/* pieces */
+.pieces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.pc{border-radius:4px;padding:20px;box-shadow:0 2px 6px rgba(0,0,0,.1)}.pc h5{margin:0 0 12px;font:600 15px Gelasio,serif}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sw{width:44px;height:44px;border-radius:3px;background:var(--b);margin:0 auto}.swl{font-size:12px;color:var(--muted);text-align:center;width:58px;white-space:nowrap}
+.empty{text-align:center;padding:12px;color:var(--muted)}.empty svg{width:96px;height:64px;stroke:var(--muted);fill:none;stroke-width:1.2}.empty p{font:16px Gelasio,serif;margin:6px 0 0}
+@media (prefers-reduced-motion:no-preference){.fit{transition:transform .15s ease-out}}
+</style>
+<style>
+/* Plan 1 additions: profile facts, fields, sections, checklists, add menu */
+.facts{display:grid;grid-template-columns:132px 1fr;gap:0 16px;font:14px/1.45 "Atkinson Hyperlegible",sans-serif;margin:20px 0 4px}
+.facts .row{display:contents}
+.facts .l,.facts .v{min-height:36px;display:flex;align-items:center;border-bottom:1px solid var(--hair)}
+.facts .l{color:var(--muted);gap:6px;position:relative}
+.facts .v{gap:8px}
+.facts .v.blank{color:var(--muted)}
+.facts .grp{grid-column:1/-1;font-size:12px;color:var(--muted);margin:16px 0 2px}
+.facts .grp:first-child{margin-top:0}
+.handle{position:absolute;left:-30px;color:var(--muted);width:24px;height:36px;display:grid;place-items:center}
+.row.hov .l,.row.hov .v{background:color-mix(in srgb,var(--tint) 45%,transparent)}
+.rm{margin-left:auto;color:var(--muted);width:32px;height:32px;display:grid;place-items:center;border-radius:3px}
+.inp{border:1px solid var(--teal);outline:2px solid var(--teal);outline-offset:1px;border-radius:3px;background:var(--sheet);height:28px;padding:0 8px;display:flex;align-items:center;color:var(--ink);width:100%}
+.inp .caret{display:inline-block;width:1px;height:16px;background:var(--ink);margin-left:1px}
+.tagx{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--hair);border-radius:99px;padding:0 4px 0 10px;font-size:13px;height:24px}
+.tagx i{font-size:14px!important;color:var(--muted)}
+.addl{display:inline-flex;align-items:center;gap:6px;color:var(--teal);font:14px "Atkinson Hyperlegible",sans-serif;height:36px;padding:0 4px;margin-top:4px}
+.kind{font:13px "Atkinson Hyperlegible",sans-serif;color:var(--muted);display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.sect{position:relative;margin-top:28px}
+.sect h5{font:600 22px/1.25 Gelasio,serif;margin:0 0 8px}
+.sect .hmore{position:absolute;right:-8px;top:0;color:var(--muted)}
+.sect p.blank{color:var(--muted);font-style:italic}
+.menu{position:absolute;background:var(--sheet);border:1px solid var(--hair);border-radius:4px;box-shadow:var(--sh);padding:4px;font:14px "Atkinson Hyperlegible",sans-serif;color:var(--ink);z-index:5;min-width:200px}
+.menu div{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border-radius:3px}
+.menu div.on{background:var(--tint)}
+.menu .k{margin-left:auto;color:var(--muted);font-size:12px}
+.menu hr{border:0;border-top:1px solid var(--hair);margin:4px 0}
+.toast{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;background:var(--ink);color:var(--desk);border-radius:3px;padding:8px 8px 8px 14px;font-size:14px;box-shadow:var(--sh);white-space:nowrap}
+.toast b{font-weight:700;color:var(--desk);text-decoration:underline;text-underline-offset:3px;padding:4px 8px}
+.chk{list-style:none;padding:0;margin:0 0 14px}
+.chk li{display:flex;gap:10px;align-items:flex-start;margin:0 0 6px}
+.chk li i{font-size:22px!important;color:var(--teal);margin-top:3px;flex:none}
+.chk li.done span{color:var(--muted);text-decoration:line-through;text-decoration-thickness:1px}
+.sheet ul.bul{margin:0 0 14px;padding-left:24px}
+.sheet h4{font:600 22px/1.25 Gelasio,serif;margin:24px 0 8px}
+.adds{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:0 8px 12px}
+.adds .btn{height:34px;padding:0 8px;font-size:13px;justify-content:flex-start;background:none}
+.adds .btn.open{background:var(--tint);border-color:var(--teal)}
+.adds .btn .ph-caret-down{margin-left:auto;font-size:14px!important}
+.close{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.cl{background:var(--g1),var(--desk);padding:20px;height:300px;position:relative;color:var(--ink);font:14px/1.45 "Atkinson Hyperlegible",sans-serif;border-radius:4px;box-shadow:0 2px 6px rgba(0,0,0,.12),0 18px 40px rgba(0,0,0,.12);overflow:hidden}
+.cl .sheet{width:auto;padding:20px 20px 20px 44px;height:calc(100% - 30px);font-size:16px}
+.cl h6{font:600 13px "Atkinson Hyperlegible",sans-serif;color:var(--muted);margin:0 0 10px}
+.icons{display:flex;flex-wrap:wrap;gap:12px 28px;font-size:15px}
+.icons span{display:flex;gap:8px;align-items:center}.icons i{font-size:22px}
+.qs{max-width:72ch;margin:12px 0 0;padding-left:22px}.qs li{margin:0 0 10px}
+@media(max-width:900px){.close{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Notes and profiles</h1>
+<p class="lede">Milestone 1b, Plan 1. Mockups of the note editor, the profile editor and the new <em>+ Note</em> and <em>+ Profile</em> buttons, approved by Gonçalo on 2026-12-14. They follow DESIGN.md and the design-direction mockups. The decisions at the end are binding for the Plan 1 step-by-step plan.</p>
+<nav class="nav"><a href="#character">Character profile</a><a href="#editing">Editing up close</a><a href="#place">New place (dark)</a><a href="#note">Note with a checklist</a><a href="#new">Making notes and profiles</a><a href="#narrow">Narrow window</a><a href="#icons">Type icons</a><a href="#questions">Decisions</a></nav>
+
+<h2 id="character">Character profile</h2>
+<p class="cap">The profile is a sheet like any chapter. At the top: the kind, the title, the names and the one-line fields, laid out as a tidy list you type straight into. Below: the headed sections, written freely. The side panel stays closed, as it is by default; "Links here" arrives with Plan 2.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-light" style="grid-template-columns:250px 1fr;height:860px">
+ <div class="panel" data-tree="ana"></div>
+ <div class="mid"><div class="bar"><span class="seg"><span>Write</span><span class="on">Revise</span></span><span style="margin-left:10px">Characters › Ana Ferreira</span><span class="grow"></span><span>412 words</span><span class="ib"><i class="ph-light ph-sidebar-simple"></i></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk"><div class="sheet" style="padding-top:44px">
+  <div class="kind"><i class="ph-light ph-user c3"></i>Character</div>
+  <h3>Ana Ferreira</h3>
+  <div class="facts">
+   <div class="grp">Names</div>
+   <div class="row"><div class="l">First name</div><div class="v">Ana</div></div>
+   <div class="row"><div class="l">Surname</div><div class="v">Ferreira</div></div>
+   <div class="row"><div class="l">Full name</div><div class="v">Ana Margarida Ferreira</div></div>
+   <div class="row"><div class="l">Other names</div><div class="v"><span class="tagx">Aninhas<i class="ph-light ph-x" title="Remove Aninhas"></i></span><span class="tagx">a Ferreira<i class="ph-light ph-x"></i></span><span style="color:var(--muted)">Add a name…</span></div></div>
+   <div class="grp">Details</div>
+   <div class="row"><div class="l">Age</div><div class="v">34</div></div>
+   <div class="row"><div class="l">Occupation</div><div class="v">Lighthouse keeper</div></div>
+   <div class="row"><div class="l">Pronunciation</div><div class="v">AH-na fer-RAY-ra</div></div>
+  </div>
+  <span class="addl"><i class="ph-light ph-plus"></i>Add field</span>
+  <div class="sect"><h5>About</h5><p>Practical, watchful, slow to forgive. She kept her father's lights running after the accident and has never asked anyone for help with them.</p></div>
+  <div class="sect"><h5>Backstory</h5><p>Grew up above the chandlery on the harbour road. Left for Porto at nineteen, came back at twenty-two when her father fell from the north tower.</p></div>
+  <div class="sect"><h5>Relevance</h5><p class="blank">Empty</p></div>
+ </div></div></div>
+</div></div></div>
+<p class="note">The title follows the names (full name, or first name and surname) until you type a different title yourself. Names appear only on characters.</p>
+
+<h2 id="editing">Editing up close</h2>
+<p class="cap">Three moments, enlarged. Everything here also works from the keyboard and the right-click menu, and every button has a spoken label.</p>
+<div class="close">
+ <div class="cl t-light"><h6>1 · Pointing at a field</h6><div class="sheet">
+  <div class="facts" style="margin:0;grid-template-columns:110px 1fr">
+   <div class="row"><div class="l">Age</div><div class="v">34</div></div>
+   <div class="row hov"><div class="l"><span class="handle" title="Drag to reorder"><i class="ph-light ph-dots-six-vertical"></i></span>Occupation</div><div class="v">Lighthouse keeper<span class="rm" title="Remove field"><i class="ph-light ph-x"></i></span></div></div>
+   <div class="row"><div class="l">Pronunciation</div><div class="v">AH-na fer-RAY-ra</div></div>
+  </div>
+  <p class="note" style="font-family:'Atkinson Hyperlegible',sans-serif;margin-top:14px">A grip appears to drag the row; Alt+↑ and Alt+↓ move it from the keyboard. Click a label to rename it.</p>
+ </div></div>
+ <div class="cl t-light"><h6>2 · Adding a field</h6><div class="sheet">
+  <div class="facts" style="margin:0;grid-template-columns:110px 1fr">
+   <div class="row"><div class="l">Age</div><div class="v">34</div></div>
+   <div class="row"><div class="l">Occupation</div><div class="v">Lighthouse keeper</div></div>
+   <div class="row"><div class="l" style="border-bottom:0"><span class="inp">Eye colo<span class="caret"></span></span></div><div class="v blank" style="border-bottom:0">Value</div></div>
+  </div>
+  <p class="note" style="font-family:'Atkinson Hyperlegible',sans-serif;margin-top:14px">The new row opens with the label ready to type. Enter moves to the value; Escape on an empty row removes it.</p>
+ </div></div>
+ <div class="cl t-light"><h6>3 · A section's menu</h6><div class="sheet">
+  <div class="sect" style="margin-top:0"><h5 style="font-size:20px">Backstory</h5><span class="hmore" style="right:0"><span class="ib on"><i class="ph-light ph-dots-three"></i></span></span><p style="font-size:15px">Grew up above the chandlery…</p></div>
+  <div class="menu" style="right:24px;top:84px"><div class="on"><i class="ph-light ph-pencil-simple"></i>Rename</div><div><i class="ph-light ph-arrow-up"></i>Move up<span class="k">Alt+↑</span></div><div><i class="ph-light ph-arrow-down"></i>Move down<span class="k">Alt+↓</span></div><hr><div><i class="ph-light ph-trash"></i>Remove section</div></div>
+ </div></div>
+</div>
+<p class="note">Removing a section or a field takes its text with it, so a short "Section removed · Undo" notice stays for a few seconds and Ctrl+Z works too. <em>Add section</em> sits below the last section; a new section can also be typed as a heading.</p>
+<div style="position:relative;height:56px;max-width:420px"><div class="toast t-light" style="left:0;transform:none;bottom:8px;--ink:#24211D;--desk:#ECE7DE">Section removed<b>Undo</b></div></div>
+
+<h2 id="place">A new place, in Dark</h2>
+<p class="cap">Just created from <em>+ Profile › Place</em>. The cursor waits in the title. Places have a Location field and four starting sections; empty ones say so quietly.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-dark" style="grid-template-columns:250px 1fr;height:720px">
+ <div class="panel" data-tree="place"></div>
+ <div class="mid"><div class="bar"><span class="seg"><span>Write</span><span class="on">Revise</span></span><span style="margin-left:10px">Places › Untitled place</span><span class="grow"></span><span>0 words</span><span class="ib"><i class="ph-light ph-sidebar-simple"></i></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk"><div class="sheet" style="padding-top:44px">
+  <div class="kind"><i class="ph-light ph-map-pin c5"></i>Place</div>
+  <h3 style="color:var(--muted)"><span style="display:inline-block;width:2px;height:30px;background:var(--ink);vertical-align:-5px;margin-right:2px"></span>Untitled place</h3>
+  <div class="facts">
+   <div class="row"><div class="l">Location</div><div class="v blank">Add a location…</div></div>
+  </div>
+  <span class="addl"><i class="ph-light ph-plus"></i>Add field</span>
+  <div class="sect"><h5>About</h5><p class="blank">Empty</p></div>
+  <div class="sect"><h5>Description</h5><p class="blank">Empty</p></div>
+  <div class="sect"><h5>History</h5><p class="blank">Empty</p></div>
+  <div class="sect"><h5>Remarks</h5><p class="blank">Empty</p></div>
+  <span class="addl"><i class="ph-light ph-plus"></i>Add section</span>
+ </div></div></div>
+</div></div></div>
+
+<h2 id="note">Note with a checklist</h2>
+<p class="cap">Notes keep the chapter's sheet and tools. Light formatting only: bold, italic, strikethrough, lists, headings and checklists. The floating bar over a selection gains a checklist button. Ticking a box is one click (or Space with the cursor on it); done items are greyed and struck through, never hidden.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-light" style="grid-template-columns:250px 1fr;height:720px">
+ <div class="panel" data-tree="note"></div>
+ <div class="mid"><div class="bar"><span class="seg"><span>Write</span><span class="on">Revise</span></span><span style="margin-left:10px">Notes › Ferry timetable, 1987</span><span class="grow"></span><span>164 words</span><span class="ib"><i class="ph-light ph-sidebar-simple"></i></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk"><div class="sheet" style="padding-top:44px">
+  <div class="kind"><i class="ph-light ph-note c8"></i>Note</div>
+  <h3>Ferry timetable, 1987</h3>
+  <p style="margin-top:20px">The last crossing left the island at 21:40 in winter and arrived at 22:25, weather allowing. <mark class="selx">A late arrival fits a storm delay of about an hour.</mark></p>
+  <div class="fbar" style="top:122px;left:240px"><span title="Bold"><i class="ph-light ph-text-b"></i></span><span title="Italic"><i class="ph-light ph-text-italic"></i></span><span title="Strikethrough"><i class="ph-light ph-text-strikethrough"></i></span><span title="Heading"><i class="ph-light ph-text-h-two"></i></span><span title="Bulleted list"><i class="ph-light ph-list-bullets"></i></span><span title="Numbered list"><i class="ph-light ph-list-numbers"></i></span><span title="Checklist"><i class="ph-light ph-list-checks"></i></span></div>
+  <h4>To check</h4>
+  <ul class="chk">
+   <li class="done"><i class="ph-light ph-check-square" role="img" aria-label="Done"></i><span>Winter timetable at the municipal archive</span></li>
+   <li class="done"><i class="ph-light ph-check-square" role="img" aria-label="Done"></i><span>Licensed passenger limit, small boat</span></li>
+   <li><i class="ph-light ph-square" role="img" aria-label="Not done"></i><span>Was the big ferry really laid up until March?</span></li>
+   <li><i class="ph-light ph-square" role="img" aria-label="Not done"></i><span>Ask Dona Rosa about the night the lights failed</span></li>
+  </ul>
+  <h4>Passengers that night</h4>
+  <ul class="bul"><li>Eleven on the list, twelve allowed</li><li>Tomás came last, carrying nothing</li></ul>
+ </div></div></div>
+</div></div></div>
+
+<h2 id="new">Making notes and profiles</h2>
+<p class="cap">New projects start with four folders: Manuscript, Characters, Places and Notes (existing projects are left as they are). The add buttons above the tree become a two-by-two grid. <em>+ Profile</em> opens a small menu of kinds; inside Characters or Places the matching kind is already highlighted, so Enter makes it. The new item opens straight away, ready to type, with no dialog in between.</p>
+<div class="fitw"><div class="fit">
+<div class="app t-light" style="grid-template-columns:250px 1fr;height:440px">
+ <div class="panel" style="position:relative">
+  <div class="pname">The Harbour Lights<span class="sp"></span><i class="ph-light ph-cloud"></i></div>
+  <div class="adds"><span class="btn"><i class="ph-light ph-plus"></i>Document</span><span class="btn"><i class="ph-light ph-plus"></i>Note</span><span class="btn open"><i class="ph-light ph-plus"></i>Profile<i class="ph-light ph-caret-down"></i></span><span class="btn"><i class="ph-light ph-plus"></i>Folder</span></div>
+  <div class="menu" style="left:124px;top:136px;min-width:180px"><div class="on"><i class="ph-light ph-user"></i>Character</div><div><i class="ph-light ph-map-pin"></i>Place</div><div><i class="ph-light ph-cube"></i>Item</div></div>
+  <ul class="tree">
+   <li><i class="ph-light ph-folder-simple cm"></i>Manuscript</li>
+   <li class="sel"><i class="ph-light ph-folder-simple cm"></i>Characters</li>
+   <li class="d1"><i class="ph-light ph-user c3"></i>Ana Ferreira</li>
+   <li class="d1"><i class="ph-light ph-user c6"></i>Tomás Reis</li>
+   <li><i class="ph-light ph-folder-simple cm"></i>Places</li>
+   <li><i class="ph-light ph-folder-simple cm"></i>Notes</li>
+  </ul>
+ </div>
+ <div class="mid"><div class="bar"><span class="seg"><span>Write</span><span class="on">Revise</span></span><span class="grow"></span></div>
+ <div class="desk"><div class="sheet" style="width:560px;font:15px/1.6 'Atkinson Hyperlegible',sans-serif;color:var(--muted);padding:40px 48px;height:230px">
+  <p style="font:18px/1.5 Gelasio,serif;color:var(--ink)">Characters is selected, so <em>Character</em> is highlighted in the menu.</p>
+  <p>Up and Down pick another kind, Enter makes it, Escape closes the menu. The same kinds are in the tree's right-click menu under <em>New profile</em>, and in the command search (<em>&gt; New character</em>, <em>&gt; New place</em>, <em>&gt; New item</em>, <em>&gt; New note</em>).</p>
+ </div></div></div>
+</div></div></div>
+
+<h2 id="narrow">Narrow window</h2>
+<p class="cap">On a tablet-width window the tree becomes a drawer (as today) and the facts stack: each label sits above its value, so long values like full names never get squeezed.</p>
+<div class="fitw" style="max-width:600px"><div class="fit" style="width:600px">
+<div class="app t-light" style="grid-template-columns:1fr;height:620px">
+ <div class="mid"><div class="bar"><span class="ib"><i class="ph-light ph-list"></i></span><span>Ana Ferreira</span><span class="grow"></span><span class="saved"><i class="ph-light ph-check"></i>Saved</span></div>
+ <div class="desk" style="padding:8px 16px 0"><div class="sheet" style="width:100%;padding:32px 28px">
+  <div class="kind"><i class="ph-light ph-user c3"></i>Character</div>
+  <h3>Ana Ferreira</h3>
+  <div class="facts" style="grid-template-columns:1fr">
+   <div class="grp">Names</div>
+   <div class="row"><div class="l" style="min-height:22px;border:0;font-size:13px">Full name</div><div class="v">Ana Margarida Ferreira</div></div>
+   <div class="row"><div class="l" style="min-height:22px;border:0;font-size:13px;margin-top:6px">Other names</div><div class="v"><span class="tagx">Aninhas<i class="ph-light ph-x"></i></span></div></div>
+   <div class="grp">Details</div>
+   <div class="row"><div class="l" style="min-height:22px;border:0;font-size:13px">Occupation</div><div class="v">Lighthouse keeper</div></div>
+  </div>
+  <div class="sect"><h5>About</h5><p>Practical, watchful, slow to forgive.</p></div>
+ </div></div></div>
+</div></div></div>
+
+<h2 id="icons">Type icons</h2>
+<p class="cap">The same light line icons as the rest of Pulp. In the tree each one takes the item's pigment, as chapters do.</p>
+<div class="icons"><span><i class="ph-light ph-file-text"></i>Document</span><span><i class="ph-light ph-note"></i>Note</span><span><i class="ph-light ph-user"></i>Character</span><span><i class="ph-light ph-map-pin"></i>Place</span><span><i class="ph-light ph-cube"></i>Item</span><span><i class="ph-light ph-folder-simple"></i>Folder</span></div>
+
+<h2 id="questions">Decisions</h2>
+<p class="cap">Approved as drawn by Gonçalo on 2026-12-14, with these five choices:</p>
+<ol class="qs">
+<li><b>Facts as a list at the top of the profile.</b> Names and one-line fields sit in a two-column list you type into, with sections written freely below. They do not move to the side panel.</li>
+<li><b>The title follows the names</b> (full name, or first name and surname) until you type your own title.</li>
+<li><b>Four add buttons in a grid</b> above the tree: Document, Note, Profile, Folder.</li>
+<li><b>Empty sections show "Empty"</b> in grey italics.</li>
+<li><b>Removing a field or section happens at once</b>, with an Undo notice and Ctrl+Z, and no "Are you sure?" question.</li>
+</ol>
+</main>
+<script>
+{
+const T=(sel)=>`<div class="pname">The Harbour Lights<span class="sp"></span><i class="ph-light ph-cloud" title="In a sync folder"></i></div><div class="adds"><span class="btn"><i class="ph-light ph-plus"></i>Document</span><span class="btn"><i class="ph-light ph-plus"></i>Note</span><span class="btn"><i class="ph-light ph-plus"></i>Profile<i class="ph-light ph-caret-down"></i></span><span class="btn"><i class="ph-light ph-plus"></i>Folder</span></div><ul class="tree">
+<li><i class="ph-light ph-folder-simple cm"></i>Manuscript<span class="w">84k</span></li>
+<li class="d1"><i class="ph-light ph-file-text c2"></i>1 · Low tide</li>
+<li class="d1"><i class="ph-light ph-file-text c4"></i>2 · Inês</li>
+<li class="d1"><i class="ph-light ph-file-text c2"></i>3 · The night ferry</li>
+<li><i class="ph-light ph-folder-simple cm"></i>Characters</li>
+<li class="d1 ${sel=='ana'?'sel':''}"><i class="ph-light ph-user c3"></i>Ana Ferreira</li>
+<li class="d1"><i class="ph-light ph-user c6"></i>Tomás Reis</li>
+<li><i class="ph-light ph-folder-simple cm"></i>Places</li>
+<li class="d1"><i class="ph-light ph-map-pin c5"></i>Vila do Cais</li>
+${sel=='place'?'<li class="d1 sel"><i class="ph-light ph-map-pin cm"></i>Untitled place</li>':''}
+<li class="d1"><i class="ph-light ph-cube c1"></i>The pilot's logbook</li>
+<li><i class="ph-light ph-folder-simple cm"></i>Notes</li>
+<li class="d1 ${sel=='note'?'sel':''}"><i class="ph-light ph-note c8"></i>Ferry timetable, 1987</li>
+<li class="d1"><i class="ph-light ph-note cm"></i>Lighthouse wiring</li></ul>`;
+document.querySelectorAll('[data-tree]').forEach(e=>{e.innerHTML=T(e.dataset.tree)});
+const fit=()=>document.querySelectorAll('.fitw').forEach(w=>{const f=w.firstElementChild,base=f.offsetWidth,s=Math.min(1,w.clientWidth/base);f.style.transform=`scale(${s})`;w.style.height=(f.offsetHeight*s)+'px'});
+new ResizeObserver(fit).observe(document.body);fit();document.fonts.ready.then(fit);
+}
+</script>
+</body>
+</html>

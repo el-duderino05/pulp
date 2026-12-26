@@ -8,10 +8,12 @@ use unicode_normalization::UnicodeNormalization;
 use crate::brand::MANIFEST_FILE;
 use crate::filename::{slugify, unique_name};
 use crate::header::{
-    DocKind, HeaderError, ItemFile, ItemHeader, parse_markdown_item, render_markdown_item,
+    DocKind, HeaderError, ItemFile, ItemHeader, ItemType, ProfileKind, parse_markdown_item,
+    profile_body, render_markdown_item,
 };
 use crate::id::Id;
 use crate::manifest::{FolderNode, Manifest, Node};
+use crate::profile::{ProfileField, ProfileNames, profile_facts, set_profile_facts};
 use crate::project::{Project, ProjectError};
 use crate::storage::{ErrorCause, RelPath, Storage};
 use crate::text::normalize_text;
@@ -105,16 +107,42 @@ impl<S: Storage> Project<S> {
         Ok(self.read_verified(id)?.1)
     }
 
-    /// Creates an empty document in `folder`. The file is named after the
-    /// title and never replaces anything already on disk.
+    /// Creates an empty document in `folder`.
     pub fn create_document(
         &mut self,
         folder: &Id,
         title: &str,
         kind: DocKind,
     ) -> Result<Id, ProjectError> {
+        self.create_item(folder, ItemHeader::new_document(title, kind), "")
+    }
+
+    /// Creates an empty note in `folder`.
+    pub fn create_note(&mut self, folder: &Id, title: &str) -> Result<Id, ProjectError> {
+        self.create_item(folder, ItemHeader::new_note(title), "")
+    }
+
+    /// Creates a profile in `folder` with the default sections of its kind.
+    pub fn create_profile(
+        &mut self,
+        folder: &Id,
+        title: &str,
+        kind: ProfileKind,
+    ) -> Result<Id, ProjectError> {
+        let header = ItemHeader::new_profile(title, kind);
+        self.create_item(folder, header, &profile_body(kind))
+    }
+
+    /// Creates an item in `folder`. The file is named after the title and
+    /// never replaces anything already on disk.
+    pub fn create_item(
+        &mut self,
+        folder: &Id,
+        mut header: ItemHeader,
+        body: &str,
+    ) -> Result<Id, ProjectError> {
         let dir = self.disk_dir(Some(folder))?;
-        let title = normalize_text(title);
+        header.title = normalize_text(&header.title);
         let made_dir = !self.storage.exists(&dir);
         if made_dir {
             self.storage.create_dir_all(&dir)?;
@@ -126,17 +154,16 @@ impl<S: Storage> Project<S> {
                 return Err(e);
             }
         };
-        let name = self.pick_name(&dir, &slugify(&title), "md", entries, None, true);
+        let name = self.pick_name(&dir, &slugify(&header.title), "md", entries, None, true);
         let path = dir.join(&name);
         if self.storage.exists(&path) {
             self.drop_dir(&dir, made_dir);
             return Err(ProjectError::Exists(path));
         }
-        let header = ItemHeader::new_document(&title, kind);
         let id = header.id.clone();
         let text = render_markdown_item(&ItemFile {
             header,
-            body: String::new(),
+            body: body.to_string(),
         });
         if let Err(e) = self.storage.write_atomic(&path, text.as_bytes()) {
             self.drop_dir(&dir, made_dir);
@@ -209,6 +236,27 @@ impl<S: Storage> Project<S> {
     pub fn save_body(&mut self, id: &Id, body: &str) -> Result<(), ProjectError> {
         let (path, mut item) = self.read_verified(id)?;
         item.body = normalize_text(body);
+        let text = render_markdown_item(&item);
+        self.storage.write_atomic(&path, text.as_bytes())?;
+        Ok(())
+    }
+
+    /// Replaces the names and fields of a profile, keeping its body. Refuses,
+    /// writing nothing, when the facts in the file are not editable.
+    pub fn save_profile_facts(
+        &mut self,
+        id: &Id,
+        names: Option<&ProfileNames>,
+        fields: &[ProfileField],
+    ) -> Result<(), ProjectError> {
+        let (path, mut item) = self.read_verified(id)?;
+        if item.header.item_type != ItemType::Profile || !profile_facts(&item.header).editable {
+            return Err(HeaderError::Invalid(
+                "profile facts are not in a form Pulp can edit".into(),
+            )
+            .into());
+        }
+        set_profile_facts(&mut item.header, names, fields);
         let text = render_markdown_item(&item);
         self.storage.write_atomic(&path, text.as_bytes())?;
         Ok(())
@@ -790,7 +838,7 @@ mod tests {
         assert!(d.path().join("notes-2").is_dir());
         assert_eq!(p.manifest().folder(&id).unwrap().path, "notes-2");
         assert_eq!(read(d.path(), "notes/keep.txt"), b"mine");
-        assert_eq!(p.manifest().tree.len(), 2);
+        assert_eq!(p.manifest().tree.len(), 5);
         let (reopened, _) = Project::open(FsStorage::new(d.path())).unwrap();
         assert_eq!(reopened.manifest().folder(&id).unwrap().title, "Notes");
     }

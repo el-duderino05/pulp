@@ -11,8 +11,10 @@ import "@fontsource/gelasio/700.css";
 import "./theme.css";
 import App from "./App";
 import { startTheme } from "./app/theme";
+import { ignoreFileDrops } from "./app/fileDrops";
 
 startTheme();
+ignoreFileDrops(window);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

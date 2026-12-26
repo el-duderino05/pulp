@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { act, cleanup, configure, getConfig, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, getConfig, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -26,6 +26,8 @@ vi.mock('@tauri-apps/api/window', () => ({
 }));
 
 // writeTenMinutes swaps these; restoring them here too means a failing or copied test can never leak them.
+const notTitle = { name: (n: string) => n !== 'Title' }; // the sheet's title is a textbox too
+const bodyBox = () => screen.getByRole('textbox', notTitle);
 const realAsyncWrapper = getConfig().asyncWrapper;
 afterEach(() => { vi.useRealTimers(); configure({ asyncWrapper: realAsyncWrapper }); cleanup(); clearMocks(); win.handler = null; win.destroy.mockReset(); win.destroy.mockImplementation(async () => {}); win.unlisten.mockClear(); });
 
@@ -59,7 +61,7 @@ it('opens on first document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   expect(await screen.findByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(within(screen.getByRole('textbox')).getByText('Body of d1')).toBeTruthy();
+  expect(within(bodyBox()).getByText('Body of d1')).toBeTruthy();
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
 
@@ -363,7 +365,7 @@ it('restore flushes first and the old text is not saved over it', async () => {
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await act(async () => { await runCommand('snapshot.list'); });
   await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
@@ -375,7 +377,7 @@ it('restore flushes first and the old text is not saved over it', async () => {
   expect(order[at + 1]).toBe('read_document');
   expect(order.slice(at + 1)).not.toContain('save_document');
   expect(sent(calls, 'restore_snapshot')[0].args).toEqual({ project: 'p1', id: 'd1', snapshot: 's1' });
-  expect(screen.getByRole('textbox').textContent).toBe('Restored text');
+  expect(bodyBox().textContent).toBe('Restored text');
 });
 
 it('close snapshot on switch only after edits', async () => {
@@ -386,7 +388,7 @@ it('close snapshot on switch only after edits', async () => {
   await user.click(item('Chapter 2'));
   await screen.findByRole('heading', { name: 'Title d2' });
   expect(sent(calls, 'take_snapshot')).toEqual([]);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 1'));
   await screen.findByRole('heading', { name: 'Title d1' });
@@ -401,7 +403,7 @@ it('close snapshot on Back is taken after the save and before the project closes
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -415,13 +417,13 @@ it('Back: a failed close snapshot stays on the project with the error and an edi
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
   expect(onBack).not.toHaveBeenCalled();
   expect(sent(calls, 'close_project')).toEqual([]);
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  expect(bodyBox().getAttribute('contenteditable')).toBe('true');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
   expect(sent(calls, 'take_snapshot')).toHaveLength(1);
@@ -431,7 +433,7 @@ it('a failed close snapshot on a document switch shows the error and still switc
   mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 2'));
   expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
@@ -449,12 +451,12 @@ it('restore: if the re-read fails the stale editor stays locked, nothing is save
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await act(async () => { await runCommand('snapshot.list'); });
   await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
   expect((await screen.findByRole('alert')).textContent).toContain(t('error.DiskFull'));
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('false');
+  expect(bodyBox().getAttribute('contenteditable')).toBe('false');
   await user.keyboard('y');
   await new Promise((r) => setTimeout(r, 50));
   const order = calls.map((c) => c.cmd);
@@ -462,8 +464,8 @@ it('restore: if the re-read fails the stale editor stays locked, nothing is save
   recovered = true;
   await user.click(item('Chapter 2'));
   await user.click(item('Chapter 1'));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toBe('Restored text'));
-  expect(screen.getByRole('textbox').getAttribute('contenteditable')).toBe('true');
+  await waitFor(() => expect(bodyBox().textContent).toBe('Restored text'));
+  expect(bodyBox().getAttribute('contenteditable')).toBe('true');
 });
 
 const ctrlE = () => act(() => { handleShortcut({ key: 'e', ctrlKey: true } as KeyboardEvent); });
@@ -519,40 +521,40 @@ it('Ctrl+E switches mode and keeps the cursor and text', async () => {
   mock();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await user.click(box);
   await user.keyboard('abc');
   const sel = () => window.getSelection();
   const before = { text: box.textContent, anchor: sel()?.anchorOffset, node: sel()?.anchorNode };
   ctrlE();
-  expect(screen.getByRole('textbox')).toBe(box);
+  expect(bodyBox()).toBe(box);
   expect(box.textContent).toBe(before.text);
   expect(sel()?.anchorNode).toBe(before.node);
   expect(sel()?.anchorOffset).toBe(before.anchor);
   expect(document.activeElement).toBe(box); // focus stays where it was
   ctrlE();
-  expect(screen.getByRole('textbox')).toBe(box);
+  expect(bodyBox()).toBe(box);
   expect(box.textContent).toBe(before.text);
 });
 
 it("Ctrl+E doesn't pull focus into the editor when it wasn't there", async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   item('Chapter 1').focus();
   ctrlE();
-  expect(document.activeElement).not.toBe(screen.getByRole('textbox'));
+  expect(document.activeElement).not.toBe(bodyBox());
 });
 
 it('the mode goes back to Revise when a project opens again', async () => {
   mock();
   const { unmount } = render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   ctrlE();
   expect(screen.queryByRole('tree')).toBeNull();
   unmount();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   expect(screen.getByRole('tree')).toBeTruthy();
 });
 
@@ -560,7 +562,7 @@ it('the word count follows the text after a pause', async () => {
   mock();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('Hi there all ');
   await waitFor(() => expect((screen.getByRole('status').parentElement as HTMLElement).textContent).toContain(t('editor.words', { n: 6 })));
 });
@@ -569,7 +571,7 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
   let fails = 1;
   const calls = mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   // Testing Library's async wrapper waits on a real timer, which fake timers would freeze.
   const { asyncWrapper } = getConfig();
   configure({ asyncWrapper: (cb) => cb() });
@@ -598,14 +600,14 @@ it('save failure shows the banner and Not saved yet; success clears it', async (
 it('new project focuses the editor', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 });
 
 it('reopening an existing project puts the cursor in its document', async () => {
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await waitFor(() => expect(box.contains(document.activeElement)).toBe(true));
 });
 
@@ -613,7 +615,7 @@ it('opening a project does not steal focus from something already focused', asyn
   mock();
   render(<Project opened={opened()} onBack={vi.fn()} />);
   screen.getByRole('button', { name: t('project.back') }).focus(); // the user got there first
-  const box = await screen.findByRole('textbox');
+  const box = await screen.findByRole('textbox', notTitle);
   await act(async () => {});
   expect(box.contains(document.activeElement)).toBe(false);
 });
@@ -622,12 +624,12 @@ it('switch with a failing save keeps the editor', async () => {
   const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(item('Chapter 2'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
   expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(screen.getByRole('textbox').textContent).toContain('x');
+  expect(bodyBox().textContent).toContain('x');
   expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
@@ -637,7 +639,7 @@ it('back flushes, snapshots, then closes', async () => {
   const onBack = vi.fn();
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={onBack} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await user.click(screen.getByRole('button', { name: t('project.back') }));
   await waitFor(() => expect(onBack).toHaveBeenCalled());
@@ -657,7 +659,7 @@ it('close with a failing save is blocked once', async () => {
   const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   expect((await closeWindow())).toHaveBeenCalled();
   expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
@@ -673,7 +675,7 @@ it('close after a good save destroys the window after the snapshot', async () =>
   win.destroy.mockImplementation(async () => { order.push('destroy'); });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   expect(await closeWindow()).toHaveBeenCalled();
   expect(order).toEqual(['snapshot', 'destroy']);
@@ -686,7 +688,7 @@ it('close still quits when the close snapshot fails', async () => {
   mock({ take_snapshot: () => { throw { code: 'DiskFull', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await closeWindow();
   expect(win.destroy).toHaveBeenCalledTimes(1);
@@ -697,7 +699,7 @@ it('a good save after a blocked close re-arms the warning', async () => {
   mock({ save_document: () => { if (fails-- > 0) throw { code: 'Locked', detail: '' }; return null; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await closeWindow(); // blocked: the save failed
   expect(win.destroy).not.toHaveBeenCalled();
@@ -727,13 +729,13 @@ it('coming back from the Trash shows the saved text, and the next save keeps it'
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('XYZ');
   await act(async () => { await runCommand('project.showTrash'); });
   expect(disk).toContain('XYZ');
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('XYZ'));
-  await user.click(screen.getByRole('textbox'));
+  await waitFor(() => expect(bodyBox().textContent).toContain('XYZ'));
+  await user.click(bodyBox());
   await user.keyboard('Q');
   await act(async () => { await runCommand('project.showTrash'); }); // flushes the save
   const last = sent(calls, 'save_document').slice(-1)[0].args.body as string;
@@ -751,14 +753,14 @@ it('when the document cannot be read again after the Trash, a button shows it ag
   });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   await act(async () => { await runCommand('project.showTrash'); });
   failNext = true;
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   await user.click(await screen.findByRole('button', { name: t('project.showAgain') }));
-  await waitFor(() => expect(screen.getByRole('textbox').textContent).toContain('Hello'));
+  await waitFor(() => expect(bodyBox().textContent).toContain('Hello'));
   expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
 });
 
@@ -767,7 +769,7 @@ it('a document that is gone after the Trash leaves an empty pane with nothing to
   mock({}, () => tree);
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await screen.findByRole('textbox');
+  await screen.findByRole('textbox', notTitle);
   await act(async () => { await runCommand('project.showTrash'); });
   tree = [{ ...baseTree()[0], children: baseTree()[0].children.filter((c) => c.id !== 'd1') }, baseTree()[1]];
   await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
@@ -780,7 +782,7 @@ it('two close requests during one failing save are blocked; a later one quits', 
   mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
   const user = userEvent.setup();
   render(<Project opened={opened()} onBack={vi.fn()} />);
-  await user.click(await screen.findByRole('textbox'));
+  await user.click(await screen.findByRole('textbox', notTitle));
   await user.keyboard('x');
   await waitFor(() => expect(win.handler).not.toBeNull());
   const preventDefault = vi.fn();
@@ -799,7 +801,7 @@ async function writeTenMinutes(calls: { cmd: string; args: any }[]) {
   const { asyncWrapper } = getConfig();
   try {
     render(<Project opened={opened()} onBack={vi.fn()} />);
-    const box = await screen.findByRole('textbox');
+    const box = await screen.findByRole('textbox', notTitle);
     configure({ asyncWrapper: (cb) => cb() });
     const user = userEvent.setup({ delay: null });
     await user.click(box);
@@ -1089,4 +1091,829 @@ it('entering Write closes the drawer', async () => {
     ctrlE();
     expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
   } finally { vi.unstubAllGlobals(); }
+});
+
+// --- Notes and profiles (M1b Task 6) ---
+const roleTree = (): TreeNode[] => [
+  { id: 'f1', title: 'Manuscript', kind: 'folder', role: 'manuscript', children: [doc('d1', 'Chapter 1'), doc('d2', 'Chapter 2')] },
+  { id: 'fc', title: 'Characters', kind: 'folder', role: 'characters', children: [] },
+  { id: 'fn', title: 'Notes', kind: 'folder', role: 'notes', children: [] },
+];
+const titleField = () => screen.getByRole('textbox', { name: t('editor.title') }) as HTMLTextAreaElement;
+
+// A core that keeps what it is told, so a new or renamed item reads back as it would on disk.
+async function setup(over: Record<string, (args: any) => unknown> = {}, start: Partial<OpenedProject> = {}) {
+  const tree = roleTree();
+  const items: Record<string, { title: string; itemType: string; profileKind?: string }> =
+    { d1: { title: 'Chapter 1', itemType: 'document' }, d2: { title: 'Chapter 2', itemType: 'document' } };
+  const add = (args: any, itemType: 'note' | 'profile') => {
+    const id = `n${Object.keys(items).length}`;
+    items[id] = { title: args.title, itemType, profileKind: args.profileKind };
+    tree.find((f) => f.id === args.folder)!.children.push({ id, title: args.title, kind: 'document', children: [], itemType, profileKind: args.profileKind });
+    return id;
+  };
+  const calls = mock({
+    create_note: (a) => add(a, 'note'),
+    create_profile: (a) => add(a, 'profile'),
+    read_document: (a) => ({ ...items[a.id], body: `Body of ${a.id}` }),
+    rename_node: (a) => {
+      items[a.id].title = a.title;
+      for (const f of tree) for (const n of f.children) if (n.id === a.id) n.title = a.title;
+      return null;
+    },
+    ...over,
+  }, () => structuredClone(tree));
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: structuredClone(tree), ...start })} onBack={vi.fn()} />);
+  if (start.firstDocument !== null) await screen.findByRole('heading', { name: 'Chapter 1' });
+  return { calls, user };
+}
+
+it("+ Profile opens the kind menu with Character focused inside Characters; Enter makes and opens one", async () => {
+  const { calls, user } = await setup();
+  await user.click(item('Characters'));
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Character', 'Place', 'Item']);
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Character' }));
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(document.activeElement).toBe(titleField()));
+  expect(sent(calls, 'create_profile')[0].args).toEqual({ project: 'p1', folder: 'fc', title: 'Untitled character', profileKind: 'character' });
+  expect(sent(calls, 'read_document').slice(-1)[0].args.id).toBe('n2');
+  expect(item('Untitled character').getAttribute('aria-selected')).toBe('true');
+  expect(document.querySelector('.kind-line')!.textContent).toBe('Character');
+});
+
+it('Escape closes the menu and focus returns to the Profile button; a second click closes it too', async () => {
+  const { user } = await setup();
+  const button = screen.getByRole('button', { name: t('project.newProfile') });
+  await user.click(button);
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Place' }));
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('menu')).toBeNull();
+  expect(document.activeElement).toBe(button);
+  await user.click(button);
+  await user.click(button);
+  expect(screen.queryByRole('menu')).toBeNull();
+});
+
+it('+ Note sends create_note to the notes folder and focuses the title with its text selected', async () => {
+  const { calls, user } = await setup({}, { firstDocument: null });
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await waitFor(() => expect(document.activeElement).toBe(titleField()));
+  expect(sent(calls, 'create_note')[0].args).toEqual({ project: 'p1', folder: 'fn', title: 'Untitled note' });
+  expect([titleField().selectionStart, titleField().selectionEnd]).toEqual([0, 'Untitled note'.length]);
+});
+
+it('title field: Enter commits rename_node and moves to the body; a blank title sends nothing', async () => {
+  const { calls, user } = await setup();
+  await user.clear(titleField());
+  await user.keyboard('{Enter}');
+  expect(titleField().value).toBe('Chapter 1');
+  expect(sent(calls, 'rename_node')).toHaveLength(0);
+  await user.clear(titleField());
+  await user.type(titleField(), 'The Pier{Enter}');
+  expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'The Pier' }));
+  await waitFor(() => expect(item('The Pier')).toBeTruthy());
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'The Pier' }]);
+});
+
+it('an uncommitted title goes to the item it belongs to when another item is opened', async () => {
+  const { calls, user } = await setup();
+  await user.clear(titleField());
+  await user.type(titleField(), 'First');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'First' }]);
+});
+
+it('a dirty title and + Note both happen', async () => {
+  const { calls, user } = await setup();
+  await user.type(titleField(), ' bis');
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'rename_node')[0].args.id).toBe('d1');
+  expect(sent(calls, 'create_note')).toHaveLength(1);
+});
+
+it('a failed title rename shows the error, restores the title and does not lose the switch', async () => {
+  const { user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(titleField().value).toBe('Chapter 1'));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await user.type(titleField(), ' ter');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('unsaved body text survives a title rename and is saved', async () => {
+  const { calls, user } = await setup();
+  await user.type(bodyBox(), 'XYZ');
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(item('Chapter 1 bis')).toBeTruthy());
+  expect(bodyBox().textContent).toContain('XYZ');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'save_document')[0].args.body).toContain('XYZ');
+});
+
+it('closing the window commits the title first', async () => {
+  const { calls, user } = await setup();
+  await user.type(titleField(), ' bis');
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(sent(calls, 'rename_node')).toHaveLength(1);
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('renaming in the tree updates the sheet title', async () => {
+  const { user } = await setup();
+  item('Chapter 1').focus();
+  await user.keyboard('{F2}Harbour{Enter}');
+  await waitFor(() => expect(titleField().value).toBe('Harbour'));
+});
+
+it('folder context menu offers New note, New character, New place, New item', async () => {
+  const { calls, user } = await setup();
+  await user.pointer({ keys: '[MouseRight]', target: item('Characters') });
+  expect(screen.getAllByRole('menuitem').map((m) => m.textContent).slice(0, 5))
+    .toEqual(['Rename', 'New note', 'New character', 'New place', 'New item']);
+  await user.click(screen.getByRole('menuitem', { name: 'New item' }));
+  await screen.findByRole('heading', { name: 'Untitled item' });
+  expect(sent(calls, 'create_profile')[0].args).toEqual({ project: 'p1', folder: 'fc', title: 'Untitled item', profileKind: 'item' });
+  await user.pointer({ keys: '[MouseRight]', target: item('Chapter 1') });
+  expect(screen.queryByRole('menuitem', { name: 'New note' })).toBeNull();
+});
+
+it('Back stops once when a title rename failed, so the error is not lost with the screen', async () => {
+  const { calls, user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  const back = screen.getByRole('button', { name: t('project.back') });
+  await user.type(titleField(), ' bis');
+  await user.click(back);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(sent(calls, 'close_project')).toHaveLength(0);
+  await user.click(back);
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+it('closing the window stops once when a title rename failed', async () => {
+  const { user } = await setup({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(titleField(), ' bis');
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(win.destroy).not.toHaveBeenCalled();
+  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('a tree action waits for a title rename that is still on its way', async () => {
+  let finish = () => {};
+  const { calls, user } = await setup({ rename_node: () => new Promise<null>((r) => { finish = () => r(null); }) });
+  await user.type(titleField(), ' bis');
+  await user.click(screen.getByRole('button', { name: t('project.newFolder') }));
+  expect(sent(calls, 'create_folder')).toHaveLength(0);
+  await act(async () => finish());
+  await waitFor(() => expect(sent(calls, 'create_folder')).toHaveLength(1));
+});
+
+// rename_node calls that stay pending until the test settles them.
+function heldRenames() {
+  const jobs: { ok: () => void; fail: () => void }[] = [];
+  const rename_node = () => new Promise<null>((ok, no) => jobs.push({ ok: () => ok(null), fail: () => no({ code: 'io', detail: '' }) }));
+  return { jobs, rename_node };
+}
+
+it('renames run one at a time, and a switch waits for both, even when the first fails', async () => {
+  const { jobs, rename_node } = heldRenames();
+  const { calls, user } = await setup({ rename_node });
+  await user.type(titleField(), ' a{Enter}');
+  await user.type(titleField(), ' b');
+  await user.click(item('Chapter 2'));
+  expect(sent(calls, 'rename_node')).toHaveLength(1); // the second waits its turn
+  await act(async () => jobs[0].fail());
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(2));
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toHaveLength(0);
+  await act(async () => jobs[1].ok());
+  await screen.findByRole('heading', { name: 'Chapter 2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Chapter 1 a', 'Chapter 1 a b']);
+});
+
+// Reads after the first stay pending, as a slow disk would leave them, and then answer with what was on disk when asked.
+function slowReread() {
+  const release: (() => void)[] = [];
+  let reads = 0;
+  const read_document = () => {
+    const old = { title: 'Chapter 1', itemType: 'document', body: 'Body of d1' };
+    return reads++ === 0 ? old : new Promise((r) => release.push(() => r(old)));
+  };
+  return { release, read_document };
+}
+
+it('clicking the open item never puts an older body over newer text', async () => {
+  const { release, read_document } = slowReread();
+  const { user } = await setup({ read_document });
+  await user.click(item('Chapter 1'));
+  await user.type(bodyBox(), 'XYZ');
+  await act(async () => { release.forEach((r) => r()); });
+  expect(bodyBox().textContent).toContain('XYZ');
+});
+
+it('clicking the open item never puts an older title over a newer one', async () => {
+  const { release, read_document } = slowReread();
+  const { user } = await setup({ read_document });
+  await user.click(item('Chapter 1'));
+  await user.type(titleField(), ' bis{Enter}');
+  await waitFor(() => expect(item('Chapter 1 bis')).toBeTruthy());
+  await act(async () => { release.forEach((r) => r()); });
+  expect(titleField().value).toBe('Chapter 1 bis');
+});
+
+it('+ Note straight after opening a project goes to Notes', async () => {
+  const { calls, user } = await setup();
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'create_note')[0].args.folder).toBe('fn');
+});
+
+it('a new note opens Notes if it was closed', async () => {
+  const { calls, user } = await setup();
+  await user.click(item('Notes')); // collapses it
+  await user.click(item('Chapter 1'));
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(sent(calls, 'create_note')[0].args.folder).toBe('fn');
+  expect(item('Untitled note')).toBeTruthy();
+});
+
+it('the open item decides the folder, not a row the arrows passed over', async () => {
+  const tree = roleTree();
+  tree[1].children.push({ id: 'fv', title: 'Villains', kind: 'folder', children: [doc('v1', 'Vic')] });
+  const calls = mock({ create_profile: () => 'n9' }, () => structuredClone(tree));
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: structuredClone(tree), firstDocument: 'v1' })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title v1' });
+  item('Vic').focus();
+  await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}'); // onto Chapter 2, without opening it
+  expect(item('Chapter 2').getAttribute('aria-selected')).toBe('true');
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  await user.click(screen.getByRole('menuitem', { name: 'Character' }));
+  await waitFor(() => expect(sent(calls, 'create_profile')[0]?.args.folder).toBe('fv'));
+});
+
+// --- Profile facts ---
+
+const noNames = { first: null, surname: null, full: null, other: [] as string[] };
+const profile = (title: string, first: string | null = null) => ({
+  title, body: 'About her.', itemType: 'profile', profileKind: 'character',
+  facts: { names: { ...noNames, first }, fields: [{ label: 'Age', value: '' }, { label: 'Occupation', value: '' }], editable: true },
+});
+// d1 is a character, everything else a plain document.
+async function setupProfile(over: Record<string, (args: any) => unknown> = {}, first: string | null = null, title = 'Untitled character') {
+  const state = { title, first };
+  const calls = mock({
+    read_document: (a) => (a.id === 'd1' ? profile(state.title, state.first) : { title: `Title ${a.id}`, body: `Body of ${a.id}` }),
+    rename_node: (a) => { if (a.id === 'd1') state.title = a.title; return null; },
+    ...over,
+  });
+  const user = userEvent.setup();
+  const view = render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: title });
+  return { calls, user, state, view };
+}
+const field = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+const prose = () => document.querySelector<HTMLElement>('.ProseMirror')!;
+const order = (calls: { cmd: string; args: any }[]) =>
+  calls.filter((c) => ['save_profile_facts', 'save_document', 'rename_node', 'read_document'].includes(c.cmd))
+    .map((c) => `${c.cmd}:${c.args.id}`).slice(1); // drop the first read
+
+it('editing the first name of an untitled character renames it', async () => {
+  const { calls, user } = await setupProfile();
+  await user.type(field('First name'), 'Ana');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1', title: 'Ana' }]);
+  expect(order(calls)).toEqual(['save_profile_facts:d1', 'rename_node:d1', 'read_document:d2']);
+});
+
+// Holds rename_node until done() is called.
+async function heldRename() {
+  const held = { done: () => {} };
+  const setupResult = await setupProfile({ rename_node: () => new Promise<void>((r) => { held.done = r; }) });
+  await setupResult.user.type(field('First name'), 'Ana');
+  return { ...setupResult, held };
+}
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+it('the next item is not read until a rename started by the flush is done', async () => {
+  const { calls, user, held } = await heldRename();
+  await user.click(item('Chapter 2'));
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await settle();
+  expect(sent(calls, 'read_document')).toHaveLength(1);
+  await act(async () => { held.done(); });
+  await screen.findByRole('heading', { name: 'Title d2' });
+});
+
+it('Back waits for a rename started by the flush', async () => {
+  const { calls, user, held } = await heldRename();
+  await user.click(screen.getByRole('button', { name: t('project.back') }));
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await settle();
+  expect(sent(calls, 'close_project')).toEqual([]);
+  await act(async () => { held.done(); });
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+it('closing the window flushes the facts and waits for the rename they start', async () => {
+  const { calls, held } = await heldRename();
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }); });
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  await settle();
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana');
+  expect(win.destroy).not.toHaveBeenCalled();
+  await act(async () => { held.done(); await closing; });
+  expect(win.destroy).toHaveBeenCalled();
+});
+
+it('a title the writer typed but has not committed wins over the names', async () => {
+  const { calls, user } = await setupProfile();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('First name'), { target: { value: 'Ana' } });
+  const title = field('Title');
+  act(() => { title.focus(); });
+  fireEvent.change(title, { target: { value: 'The keeper' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node')).toEqual([]);
+  expect(title.value).toBe('The keeper');
+  vi.useRealTimers();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['The keeper']);
+});
+
+it('a tree rename still on its way is not overwritten by the names', async () => {
+  let done!: () => void;
+  const { calls } = await setupProfile({ rename_node: () => new Promise<void>((r) => { done = r; }) });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('First name'), { target: { value: 'Ana' } });
+  act(() => { fireEvent.click(item('Chapter 1')); });
+  fireEvent.keyDown(item('Chapter 1'), { key: 'F2' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const input = screen.getByRole('textbox', { name: t('project.renameLabel', { title: 'Chapter 1' }) });
+  fireEvent.change(input, { target: { value: 'The keeper' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['The keeper']);
+  await act(async () => { done(); });
+});
+
+it('switching items flushes pending facts and body saves', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana', 'My own title');
+  await user.type(field('Occupation'), 'Keeper');
+  await user.click(prose());
+  await user.keyboard('x');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(order(calls)).toEqual(['save_profile_facts:d1', 'save_document:d1', 'read_document:d2']);
+  expect(sent(calls, 'rename_node')).toEqual([]);
+});
+
+for (const [broken, label] of [['save_profile_facts', 'facts'], ['save_document', 'body']] as const) {
+  it(`a failed ${label} save is not hidden by the other one succeeding, and keeps the item open`, async () => {
+    const { calls, user } = await setupProfile({ [broken]: () => Promise.reject({ code: 'io', detail: 'locked' }) }, 'Ana', 'Mine');
+    await user.type(field('Occupation'), 'Keeper');
+    await user.click(prose());
+    await user.keyboard('x');
+    await user.click(item('Chapter 2'));
+    await screen.findByRole('alert');
+    expect(sent(calls, 'save_profile_facts')).not.toEqual([]);
+    expect(sent(calls, 'save_document')).not.toEqual([]);
+    expect(screen.queryByText(t('editor.saved'))).toBeNull();
+    expect(sent(calls, 'read_document')).toHaveLength(1);
+    expect(field('Occupation').value).toBe('Keeper');
+  });
+}
+
+it('a re-read after a tree action keeps newer facts on screen and leaves focus alone', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  const input = field('Occupation');
+  await act(async () => { await runCommand('project.newFolder'); });
+  expect(field('Occupation')).toBe(input);
+  expect(input.value).toBe('Keeper');
+});
+
+it('a facts-only edit gets the closing snapshot', async () => {
+  const { calls, user } = await setupProfile({ take_snapshot: () => 's1' }, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(sent(calls, 'take_snapshot').map((c) => c.args.kind)).toEqual([{ kind: 'close' }]);
+});
+
+it('restoring a snapshot shows the restored facts and saves nothing over them', async () => {
+  let restored = false;
+  const { calls, user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => { restored = true; return null; },
+    read_document: () => profile('Mine', restored ? 'Old' : 'Ana'),
+  }, 'Ana', 'Mine');
+  await user.type(field('First name'), 'x');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await waitFor(() => expect(field('First name').value).toBe('Old'));
+  await act(async () => { await win.handler!({ preventDefault() {} }); });
+  const cmds = calls.map((c) => c.cmd);
+  expect(cmds.lastIndexOf('save_profile_facts')).toBeLessThan(cmds.indexOf('restore_snapshot'));
+});
+
+it('the Undo notice restores a removed field, closes on the next edit and when the item changes', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const remove = () => user.click(screen.getByRole('button', { name: 'Remove field Age' }));
+  await remove();
+  await user.keyboard('{Control>}z{/Control}');
+  expect(field('Age')).toBeTruthy();
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+  await remove();
+  await user.click(prose());
+  await user.keyboard('x');
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Remove field Occupation' }));
+  expect(screen.getByText(t('profile.fieldRemoved'))).toBeTruthy();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(screen.queryByText(t('profile.fieldRemoved'))).toBeNull();
+});
+
+it('a new character starts in First name', async () => {
+  const { user } = await setup({
+    read_document: () => profile('Untitled character'),
+    create_profile: () => 'd1',
+  }, { firstDocument: null });
+  await user.click(screen.getByRole('button', { name: t('project.newProfile') }));
+  await user.click(screen.getByRole('menuitem', { name: 'Character' }));
+  await waitFor(() => expect(document.activeElement).toBe(screen.queryByRole('textbox', { name: 'First name' })));
+});
+
+// Every rename_node is held until release() lets the oldest one go.
+async function closingWithHeldRename() {
+  const waiting: (() => void)[] = [];
+  const ctx = await setupProfile({ rename_node: () => new Promise<void>((r) => { waiting.push(r); }) });
+  await ctx.user.type(field('First name'), 'Ana');
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }); });
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  const release = async () => {
+    for (let i = 0; i < 5 && waiting.length; i++) { await act(async () => { waiting.shift()!(); }); await settle(); }
+    await act(async () => { await closing; });
+  };
+  return { ...ctx, release };
+}
+
+it('a title typed while the window close waits for a rename is kept', async () => {
+  const { calls, release } = await closingWithHeldRename();
+  act(() => { field('Title').focus(); });
+  fireEvent.change(field('Title'), { target: { value: 'The keeper' } });
+  await release();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana', 'The keeper']);
+  expect(win.destroy).toHaveBeenCalledOnce();
+});
+
+it('another name typed while the window close waits for a rename is saved', async () => {
+  const { calls, release } = await closingWithHeldRename();
+  fireEvent.change(field('Other names'), { target: { value: 'Nita' } });
+  await release();
+  expect(sent(calls, 'save_profile_facts').map((c) => c.args.names.other)).toEqual([[], ['Nita']]);
+  expect(win.destroy).toHaveBeenCalledOnce();
+});
+
+it('a rename that keeps failing does not hold Back for ever, and stops it once', async () => {
+  const { calls, user } = await setupProfile({ rename_node: () => Promise.reject({ code: 'io', detail: 'locked' }) });
+  await user.type(field('First name'), 'Ana');
+  const back = () => user.click(screen.getByRole('button', { name: t('project.back') }));
+  await back();
+  await screen.findByRole('alert');
+  await settle();
+  expect(sent(calls, 'rename_node')).toHaveLength(1);
+  expect(sent(calls, 'close_project')).toEqual([]);
+  await back();
+  await waitFor(() => expect(sent(calls, 'close_project')).toHaveLength(1));
+});
+
+const flushByClosing = () => act(async () => { await win.handler!({ preventDefault() {} }); });
+
+it('a failed name-driven rename says which title, and the next names edit tries again', async () => {
+  let fail = true;
+  const { calls, user } = await setupProfile({ rename_node: () => (fail ? Promise.reject({ code: 'io', detail: 'locked' }) : null) }, 'Ana', 'Ana');
+  await user.type(field('Surname'), 'Reis');
+  await flushByClosing();
+  const banner = await screen.findByRole('alert');
+  expect(banner.textContent).toContain('Pulp couldn\'t change the title to \u201cAna Reis\u201d. Something went wrong: locked');
+  fail = false;
+  await user.type(field('Surname'), 'x');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana Reis', 'Ana Reisx']);
+});
+
+it('an item still called Untitled character follows its names, whatever they were', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana');
+  await user.clear(field('First name'));
+  await user.type(field('First name'), 'Bea');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Bea']);
+});
+
+it('a half-typed title that is escaped does not stop later following', async () => {
+  const { calls, user } = await setupProfile({}, 'Ana', 'Ana');
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  fireEvent.change(field('Surname'), { target: { value: 'Reis' } });
+  const title = field('Title');
+  act(() => { title.focus(); });
+  fireEvent.change(title, { target: { value: 'The k' } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(sent(calls, 'rename_node')).toEqual([]);
+  fireEvent.keyDown(title, { key: 'Escape' });
+  vi.useRealTimers();
+  await user.type(field('Surname'), 'x');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ana Reisx']);
+});
+
+it('a slash in a name reaches rename_node unchanged', async () => {
+  const { calls, user } = await setupProfile();
+  await user.type(field('First name'), 'Ana/Bea');
+  await flushByClosing();
+  expect(sent(calls, 'rename_node')[0].args.title).toBe('Ana/Bea');
+});
+
+// --- Nothing typed while an item leaves the screen is dropped ---
+
+// Which parts of the item on screen take typing: title, details, body.
+const typable = () => ({
+  title: !field('Title').readOnly,
+  details: screen.queryByRole('textbox', { name: 'Occupation' }) ? !field('Occupation').readOnly : null,
+  body: prose().getAttribute('contenteditable') === 'true',
+});
+const ALL_OPEN = { title: true, details: true, body: true };
+const ALL_LOCKED = { title: false, details: false, body: false };
+
+// The boxes on screen now that become read-only before they go.
+function watchLocks() {
+  const boxes = { title: field('Title'), details: field('Occupation'), body: prose() };
+  const seen = new Set<string>();
+  const note = (records: MutationRecord[]) => records.forEach((r) => {
+    const el = r.target as HTMLElement;
+    const locked = el.hasAttribute('readonly') || el.getAttribute('contenteditable') === 'false';
+    for (const [name, box] of Object.entries(boxes)) if (box === el && locked) seen.add(name);
+  });
+  const watcher = new MutationObserver(note);
+  Object.values(boxes).forEach((b) => watcher.observe(b, { attributes: true }));
+  return () => { note(watcher.takeRecords()); watcher.disconnect(); return [...seen].sort(); };
+}
+
+it('opening another item locks the whole old one before it is replaced', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const locked = watchLocks();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(locked()).toEqual(['body', 'details', 'title']);
+  expect(typable()).toEqual({ title: true, details: null, body: true });
+});
+
+it('opening the project trash locks the whole item before it goes; coming back it takes typing', async () => {
+  const { user } = await setupProfile({}, 'Ana', 'Mine');
+  const locked = watchLocks();
+  await act(async () => { await runCommand('project.showTrash'); });
+  expect(locked()).toEqual(['body', 'details', 'title']);
+  await user.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await screen.findByRole('heading', { name: 'Mine' });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+// trash_node waits until the test lets it end.
+async function heldTrash(name: string, over: Record<string, (args: any) => unknown> = {}) {
+  const held = { done: () => {}, fail: (_e: unknown) => {} };
+  const ctx = await setupProfile({ trash_node: () => new Promise((r, j) => { held.done = () => r('e1'); held.fail = j; }), ...over }, 'Ana', 'Mine');
+  item(name).focus();
+  await ctx.user.keyboard('{Delete}');
+  await waitFor(() => expect(sent(ctx.calls, 'trash_node')).toHaveLength(1));
+  return { ...ctx, held };
+}
+
+for (const name of ['Chapter 1', 'Manuscript']) {
+  it(`moving the open item to the trash (${name}) locks it; a failure gives it back`, async () => {
+    const { calls, user, held } = await heldTrash(name);
+    expect(typable()).toEqual(ALL_LOCKED);
+    await act(async () => { held.fail({ code: 'Locked', detail: '' }); });
+    expect((await screen.findByRole('alert')).textContent).toContain(t('error.Locked'));
+    expect(typable()).toEqual(ALL_OPEN);
+    await user.type(field('Occupation'), 'Keeper');
+    await user.click(item('Chapter 2'));
+    await screen.findByRole('heading', { name: 'Title d2' });
+    expect(sent(calls, 'save_profile_facts')).toHaveLength(1);
+  });
+}
+
+it('a failed move to the trash does not unlock the old text a failed restore left on screen', async () => {
+  let restored = false;
+  let failRead = false;
+  const { calls, user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => { restored = failRead = true; return null; },
+    read_document: () => {
+      if (failRead) { failRead = false; throw { code: 'Locked', detail: '' }; }
+      return profile('Mine', restored ? 'Old' : 'Ana');
+    },
+    trash_node: () => { throw { code: 'Locked', detail: '' }; },
+  }, 'Ana', 'Mine');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await screen.findByRole('alert');
+  expect(typable()).toEqual(ALL_LOCKED);
+  item('Chapter 1').focus();
+  await user.keyboard('{Delete}');
+  await waitFor(() => expect(sent(calls, 'trash_node')).toHaveLength(1));
+  await settle();
+  expect(typable()).toEqual(ALL_LOCKED);
+  await user.click(item('Chapter 1'));
+  await waitFor(() => expect(field('First name').value).toBe('Old'));
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+it('moving another item to the trash leaves the open one editable', async () => {
+  const { held } = await heldTrash('Chapter 2');
+  expect(typable()).toEqual(ALL_OPEN);
+  await act(async () => { held.done(); });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+it('a trashed item goes from the screen even when the tree cannot be read again', async () => {
+  const { held } = await heldTrash('Chapter 1', { project_tree: () => Promise.reject({ code: 'Locked', detail: '' }) });
+  await act(async () => { held.done(); });
+  expect((await screen.findByRole('alert')).textContent).toContain(t('error.Locked'));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: t('project.showAgain') })).toBeNull();
+});
+
+// --- Closing the window while another item is on its way to the screen ---
+
+// The window is asked to close; done() says whether the close has finished.
+async function startClose() {
+  await waitFor(() => expect(win.handler).not.toBeNull());
+  let finished = false;
+  let closing!: Promise<void>;
+  await act(async () => { closing = win.handler!({ preventDefault() {} }).then(() => { finished = true; }); });
+  return { closing, done: () => finished };
+}
+// destroy() waits, as the real window may live on for a moment.
+function heldDestroy() {
+  const held = { fail: () => {} };
+  win.destroy.mockImplementation(() => new Promise<void>((_, j) => { held.fail = () => j({ code: 'Locked', detail: '' }); }));
+  return held;
+}
+const D2_LOCKED = { title: false, details: null, body: false };
+const D2_OPEN = { title: true, details: null, body: true };
+
+// d1 is on screen and d2's text waits until ready().
+async function openingD2(over: Record<string, (args: any) => unknown> = {}) {
+  const held = { ready: () => {} };
+  const ctx = await setupProfile({
+    read_document: (a) => (a.id === 'd1' ? profile('Mine', 'Ana')
+      : new Promise((r) => { held.ready = () => r({ title: 'Title d2', body: 'Body of d2' }); })),
+    ...over,
+  }, 'Ana', 'Mine');
+  await ctx.user.click(item('Chapter 2'));
+  await waitFor(() => expect(sent(ctx.calls, 'read_document').some((c) => c.args.id === 'd2')).toBe(true));
+  return { ...ctx, ready: () => act(async () => { held.ready(); }) };
+}
+
+async function carriesOnInD2(calls: { cmd: string; args: any }[], user: ReturnType<typeof userEvent.setup>) {
+  expect(screen.getByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(typable()).toEqual(D2_OPEN);
+  await user.click(prose());
+  await user.keyboard('x');
+  win.destroy.mockImplementation(async () => {});
+  await flushByClosing();
+  const last = sent(calls, 'save_document').slice(-1)[0].args;
+  expect(last.id).toBe('d2');
+  expect(last.body).toContain('x');
+}
+
+it('an item that arrives while the window closes takes no typing; if the window stays, it does', async () => {
+  const destroy = heldDestroy();
+  const { calls, user, ready } = await openingD2();
+  const { closing } = await startClose();
+  expect(win.destroy).toHaveBeenCalledTimes(1); // a read that never ends does not hold the close
+  expect(typable()).toEqual(ALL_LOCKED);
+  await ready();
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  await carriesOnInD2(calls, user);
+});
+
+it('an item opened after the close began takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  const { calls, user } = await setupProfile({}, 'Ana', 'Mine');
+  const { closing } = await startClose();
+  await user.click(item('Chapter 2'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  await carriesOnInD2(calls, user);
+});
+
+it('an item that arrives during the closing snapshot takes no typing', async () => {
+  const snapshots: (() => void)[] = [];
+  const { user, ready } = await openingD2({ take_snapshot: () => new Promise<void>((r) => { snapshots.push(r); }) });
+  await user.type(field('Occupation'), 'Keeper'); // while d2 loads, so the close has something to snapshot
+  const { closing } = await startClose();
+  await waitFor(() => expect(snapshots).toHaveLength(1));
+  await ready();
+  await screen.findByRole('heading', { name: 'Title d2' });
+  expect(win.destroy).not.toHaveBeenCalled();
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { snapshots[0](); await closing; });
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(typable()).toEqual(D2_LOCKED);
+});
+
+it('a note made while the window closes takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  const { calls, user } = await setup();
+  const { closing } = await startClose();
+  await user.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await screen.findByRole('heading', { name: 'Untitled note' });
+  expect(typable()).toEqual(D2_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(D2_OPEN);
+  expect(sent(calls, 'create_note')).toHaveLength(1);
+});
+
+it('a restore that ends while the window closes takes no typing until the window stays', async () => {
+  const destroy = heldDestroy();
+  let restored!: () => void;
+  const { user } = await setupProfile({
+    list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+    restore_snapshot: () => new Promise<void>((r) => { restored = r; }),
+  }, 'Ana', 'Mine');
+  await act(async () => { await runCommand('snapshot.list'); });
+  await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+  await waitFor(() => expect(restored).toBeTruthy());
+  const { closing } = await startClose();
+  await act(async () => { restored(); });
+  await screen.findByText(t('snapshot.restored'));
+  expect(typable()).toEqual(ALL_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+it('a close that fails does not unlock an item being moved to the trash, nor the other way round', async () => {
+  const destroy = heldDestroy();
+  const { held } = await heldTrash('Chapter 1');
+  const first = await startClose();
+  await act(async () => { destroy.fail(); await first.closing; });
+  expect(typable()).toEqual(ALL_LOCKED); // still on its way to the trash
+  const second = await startClose();
+  await act(async () => { held.fail({ code: 'Locked', detail: '' }); });
+  expect(typable()).toEqual(ALL_LOCKED); // the window is still going
+  await act(async () => { destroy.fail(); await second.closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+});
+
+for (const [what, over] of [
+  ['a failed save', { save_profile_facts: () => Promise.reject({ code: 'Locked', detail: '' }) }],
+  ['a lost title', { rename_node: () => Promise.reject({ code: 'Locked', detail: '' }) }],
+] as const) {
+  it(`a close stopped by ${what} while another item opens leaves the item on screen editable`, async () => {
+    const { ready } = await openingD2(over);
+    fireEvent.change(field(what === 'a lost title' ? 'Title' : 'Occupation'), { target: { value: 'Keeper' } });
+    const { done } = await startClose();
+    await waitFor(() => expect(done()).toBe(true));
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(typable()).toEqual(ALL_OPEN);
+    await ready();
+    await settle();
+    // Unsaved details keep d1 on screen; a title that was refused does not.
+    expect(typable()).toEqual(what === 'a lost title' ? D2_OPEN : ALL_OPEN);
+    if (what === 'a failed save') expect(field('Occupation').value).toBe('Keeper');
+  });
+}
+
+it('quitting anyway after a failed save takes no more typing, and gives the item back if the window stays', async () => {
+  const destroy = heldDestroy();
+  const { user } = await setupProfile({ save_profile_facts: () => Promise.reject({ code: 'Locked', detail: '' }) }, 'Ana', 'Mine');
+  await user.type(field('Occupation'), 'Keeper');
+  await flushByClosing();
+  expect(typable()).toEqual(ALL_OPEN);
+  const { closing } = await startClose();
+  expect(win.destroy).toHaveBeenCalledTimes(1);
+  expect(typable()).toEqual(ALL_LOCKED);
+  await act(async () => { destroy.fail(); await closing; });
+  expect(typable()).toEqual(ALL_OPEN);
+  expect(field('Occupation').value).toBe('Keeper');
 });

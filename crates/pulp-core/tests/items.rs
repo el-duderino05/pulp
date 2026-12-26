@@ -101,3 +101,41 @@ fn unknown_ids_are_reported() {
         Err(ProjectError::NotFound(_))
     ));
 }
+
+#[test]
+fn create_profile_writes_sections_and_header() {
+    let (_d, mut p, ms) = setup();
+    let id = p
+        .create_profile(&ms, "Untitled place", ProfileKind::Place)
+        .unwrap();
+    assert_eq!(
+        p.path_of(&id).unwrap().as_str(),
+        "manuscript/untitled-place.md"
+    );
+    assert_eq!(
+        p.read_item(&id).unwrap().body,
+        profile_body(ProfileKind::Place)
+    );
+    assert!(p.manifest().item_ids().contains(&id));
+}
+
+#[test]
+fn create_note_is_empty_note() {
+    let (_d, mut p, ms) = setup();
+    let id = p.create_note(&ms, "Harbour research").unwrap();
+    let f = p.read_item(&id).unwrap();
+    assert_eq!(f.header.item_type, ItemType::Note);
+    assert_eq!(f.header.kind, None);
+    assert_eq!(f.body, "");
+}
+
+#[test]
+fn profiles_and_notes_are_found_on_reopen() {
+    let (d, mut p, ms) = setup();
+    p.create_note(&ms, "Note").unwrap();
+    p.create_profile(&ms, "Ana", ProfileKind::Character)
+        .unwrap();
+    let (_, report) = Project::open(FsStorage::new(d.path())).unwrap();
+    assert!(report.missing.is_empty());
+    assert!(report.found.is_empty());
+}

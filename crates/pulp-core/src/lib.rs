@@ -8,6 +8,7 @@ pub mod items;
 pub mod library;
 pub mod library_trash;
 pub mod manifest;
+pub mod profile;
 pub mod project;
 pub mod reconcile;
 pub mod schema;

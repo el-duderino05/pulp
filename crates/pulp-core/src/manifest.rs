@@ -211,14 +211,18 @@ impl Manifest {
             min_reader: READER_VERSION,
             id: Id::new(),
             name: name.to_string(),
-            tree: vec![Node::Folder(FolderNode {
-                id: Id::new(),
-                title: "Manuscript".to_string(),
-                path: "manuscript".to_string(),
-                synopsis: String::new(),
-                children: Vec::new(),
-                extra: Map::new(),
-            })],
+            tree: ["Manuscript", "Characters", "Places", "Notes"]
+                .map(|title| {
+                    Node::Folder(FolderNode {
+                        id: Id::new(),
+                        title: title.to_string(),
+                        path: title.to_lowercase(),
+                        synopsis: String::new(),
+                        children: Vec::new(),
+                        extra: Map::new(),
+                    })
+                })
+                .into(),
             statuses: ["Idea", "Draft", "Revised", "Final"]
                 .map(String::from)
                 .to_vec(),
@@ -483,8 +487,8 @@ mod tests {
         assert_eq!(m.item_ids(), vec![a.clone(), b.clone()]);
         assert_eq!(m.parent_of(&b), Some((Some(top.clone()), 1)));
         m.insert_item(None, c.clone(), Some(99)).unwrap();
-        assert_eq!(m.parent_of(&c), Some((None, 1)));
-        assert!(matches!(&m.tree[1], Node::Item { extra, .. } if extra.is_empty()));
+        assert_eq!(m.parent_of(&c), Some((None, 4)));
+        assert!(matches!(&m.tree[4], Node::Item { extra, .. } if extra.is_empty()));
     }
 
     #[test]

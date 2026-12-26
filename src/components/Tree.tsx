@@ -3,9 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
 import ContextMenu from './ContextMenu';
-import { DocumentIcon, FolderIcon, TrashIcon, WarningIcon } from './Icons';
+import { FolderIcon, TrashIcon, WarningIcon } from './Icons';
+import { itemLook } from './itemLook';
 
-export type TreeAction = 'open' | 'rename' | 'moveUp' | 'moveDown' | 'moveToFolder' | 'trash';
+export type TreeAction = 'open' | 'rename' | 'moveUp' | 'moveDown' | 'moveToFolder' | 'trash'
+  | 'newNote' | 'newCharacter' | 'newPlace' | 'newItem';
 type Row = { node: TreeNode; level: number; index: number; count: number; parent: string | null };
 
 function walk(nodes: TreeNode[], collapsed: Set<string>, level = 1, parent: string | null = null, out: Row[] = []): Row[] {
@@ -59,6 +61,21 @@ export default function Tree(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [renamingId, nodes]);
 
+  // The same for an item selected from outside the tree, such as a note just made and opened.
+  useEffect(() => {
+    const path = (ns: TreeNode[]): string[] | null => {
+      for (const n of ns) {
+        if (n.id === selectedId) return [];
+        const sub = path(n.children);
+        if (sub) return [n.id, ...sub];
+      }
+      return null;
+    };
+    const anc = path(nodes) ?? [];
+    setCollapsed((c) => (anc.some((a) => c.has(a)) ? new Set([...c].filter((x) => !anc.includes(x))) : c));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- not on `nodes`: a refresh must not reopen what was closed
+  }, [selectedId]);
+
   // After a rename ends, put focus back on the item.
   const wasRenaming = useRef<string | null>(null);
   useEffect(() => {
@@ -105,6 +122,8 @@ export default function Tree(p: {
     const trash = { label: t('command.trash'), danger: true, icon: <TrashIcon />, onSelect: act('trash') };
     return [
       { label: t('command.rename'), onSelect: act('rename') },
+      ...(r.node.kind === 'folder' ? (['newNote', 'newCharacter', 'newPlace', 'newItem'] as const)
+        .map((a) => ({ label: t(`command.${a}`), onSelect: act(a) })) : []),
       { label: t('command.moveUp'), onSelect: act('moveUp'), disabled: r.index === 0 },
       { label: t('command.moveDown'), onSelect: act('moveDown'), disabled: r.index === r.count - 1 },
       ...(r.node.kind === 'document' ? [{ label: t('command.moveToFolder'), onSelect: act('moveToFolder') }] : []),
@@ -120,6 +139,7 @@ export default function Tree(p: {
         const missing = node.kind === 'missing';
         const folder = node.kind === 'folder';
         const selected = node.id === selectedId;
+        const { Icon } = itemLook(node.itemType, node.profileKind);
         return (
           <div key={node.id} role="none" className="tree-wrap">
             <div
@@ -150,7 +170,7 @@ export default function Tree(p: {
               }}
             >
               {folder && <span aria-hidden="true" className="chev">{collapsed.has(node.id) ? '▸' : '▾'}</span>}
-              {missing ? <WarningIcon /> : folder ? <FolderIcon /> : <DocumentIcon color={selected ? 'var(--teal)' : 'var(--muted)'} />}
+              {missing ? <WarningIcon /> : folder ? <FolderIcon /> : <Icon color={selected ? 'var(--teal)' : 'var(--muted)'} />}
               {renamingId === node.id ? (
                 <RenameInput title={node.title} onDone={(v) => onRename?.(node.id, v)} />
               ) : (

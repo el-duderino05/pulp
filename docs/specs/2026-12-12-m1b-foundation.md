@@ -107,11 +107,18 @@ created: 2026-12-12T10:00:00Z
 
 ### 3.4 New projects
 
-From Plan 1, `create_project` adds three tree folders after Manuscript: **Characters** (`characters/`), **Places** (`places/`) and **Notes** (`notes/`, which already exists on disk). Existing projects are never changed: their owner adds folders as they like. Notes and profiles can live in any folder. "+ Profile" offers character, place or item; inside Characters or Places the matching kind is pre-selected.
+From Plan 1, `create_project` adds three tree folders after Manuscript: **Characters** (`characters/`), **Places** (`places/`) and **Notes** (`notes/`, which already exists on disk). Existing projects are never changed: their owner adds folders as they like. Notes and profiles can live in any folder. "+ Profile" offers character, place or item; inside Characters or Places the matching kind is pre-selected. Decided by Gonçalo on 2026-12-24: unless the writer has selected a folder, a new note or profile goes to its own folder (notes and Item profiles to Notes, characters to Characters, places to Places), or to the open item's subfolder inside it. In a project without that folder it goes beside the open item, or else in the first folder.
 
 ### 3.5 Settings files
 
 Device settings (theme, high contrast, link trigger) live in per-device app data as `device.json`; Library settings (personal dictionary, asset copy/move default, "remember for this file type") go in `library.json`'s `settings` object; the project dictionary and spell-check language go in the manifest's `settings` object. Formats are fixed in the plan that first uses them, following master §19.
+
+### 3.6 Keeping what other apps wrote
+
+Decided by Gonçalo on 2026-12-25:
+
+- **Blocks that were never closed** (not built yet, its own task after Plan 1): when a writer types after a block that was never closed (a code block or hidden comment from another app), Pulp adds the missing closing mark, so the new text stays editable. Files nobody types in that place stay untouched.
+- **Headers on a text-only save** (not built yet, its own task after Plan 1): when only the text of an item changes, saving leaves the header exactly as it was written, including comments and unquoted numbers. Title and details edits may still rewrite it.
 
 ---
 

@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
-import { Mark, Node, type Editor, type Extensions } from '@tiptap/core';
+import { Extension, findParentNode, Mark, Node, type Editor, type Extensions, type KeyboardShortcutCommand } from '@tiptap/core';
 import { Blockquote } from '@tiptap/extension-blockquote';
 import { Bold } from '@tiptap/extension-bold';
 import { Document } from '@tiptap/extension-document';
 import { HardBreak } from '@tiptap/extension-hard-break';
 import { Heading } from '@tiptap/extension-heading';
 import { Italic } from '@tiptap/extension-italic';
-import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
+import { BulletList, ListItem, OrderedList, TaskItem, TaskList } from '@tiptap/extension-list';
 import { Paragraph } from '@tiptap/extension-paragraph';
 import { Strike } from '@tiptap/extension-strike';
 import { Subscript } from '@tiptap/extension-subscript';
 import { Superscript } from '@tiptap/extension-superscript';
 import { Text } from '@tiptap/extension-text';
 import { Underline } from '@tiptap/extension-underline';
+import { joinBackward, joinForward } from '@tiptap/pm/commands';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { NodeSelection, Plugin, Selection } from '@tiptap/pm/state';
 import { Gapcursor, UndoRedo } from '@tiptap/extensions';
 import { ReactNodeViewRenderer } from '@tiptap/react';
+import type { ItemType } from '../app/core';
+import { t } from '../i18n/en';
+import { FORMAT_SETS, joinKeepingBreaks, toHeading, type FormatAction } from './formats';
 import { RawBlockView } from './RawBlockView';
 
 // Pulp has no input rules, paste rules or paste plugins: Markdown syntax typed or pasted stays text.
@@ -53,9 +57,13 @@ const PulpHeading = Heading.extend({
   content: 'text*',
   marks: '_',
   ...noRules,
+  // Every Backspace and Delete key runs these two, on every system.
+  addCommands() {
+    return { ...this.parent?.(), joinBackward: joinKeepingBreaks(joinBackward), joinForward: joinKeepingBreaks(joinForward) };
+  },
   addKeyboardShortcuts() {
     return Object.fromEntries(
-      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => this.editor.commands.setHeading({ level })]),
+      ([1, 2, 3, 4, 5, 6] as const).map((level) => [`Mod-${level}`, () => toHeading(this.editor, level)]),
     );
   },
 }).configure({ levels: [1, 2, 3, 4, 5, 6] });
@@ -67,6 +75,85 @@ const PulpParagraph = Paragraph.extend({
   },
 });
 
+const itemContent = 'paragraph (paragraph | bulletList | orderedList | taskList)*';
+const itemAtCursor = findParentNode((n) => n.type.name === 'listItem' || n.type.name === 'taskItem');
+const taskAtCursor = findParentNode((n) => n.type.name === 'taskItem');
+
+/**
+ * An item's own Enter / Tab / Shift-Tab, only when the innermost item at the cursor is of its kind.
+ * Otherwise Shift-Tab in a checklist inside a bullet would move the bullet, not the task.
+ */
+function innermostOnly(editor: Editor, name: string, keys: Record<string, KeyboardShortcutCommand> = {}): Record<string, KeyboardShortcutCommand> {
+  return Object.fromEntries(
+    Object.entries(keys).map(([key, run]) => [
+      key,
+      (props: Parameters<KeyboardShortcutCommand>[0]) => itemAtCursor(editor.state.selection)?.node.type.name === name && run(props),
+    ]),
+  );
+}
+
+const PulpTaskItem = TaskItem.extend({
+  content: itemContent,
+  ...noRules,
+  addKeyboardShortcuts() {
+    return innermostOnly(this.editor, this.name, this.parent?.());
+  },
+}).configure({
+  nested: true,
+  a11y: {
+    checkboxLabel: (node, checked) => {
+      const state = t(checked ? 'checklist.done' : 'checklist.notDone');
+      const text = node.firstChild?.textContent;
+      return text ? `${state}: ${text}` : state;
+    },
+  },
+});
+
+/** Mod-Enter ticks the task item at the cursor. Its priority puts it before HardBreak's Mod-Enter. */
+const ChecklistKeys = Extension.create({
+  name: 'checklistKeys',
+  priority: 101,
+  addKeyboardShortcuts() {
+    return {
+      'Mod-Enter': () =>
+        this.editor.commands.command(({ tr }) => {
+          const task = taskAtCursor(tr.selection);
+          if (!task) return false;
+          tr.setNodeAttribute(task.pos, 'checked', !task.node.attrs.checked);
+          return true;
+        }),
+    };
+  },
+});
+
+/** Every formatting shortcut there is. `heading` includes Mod-0: it would undo a profile's section heading. */
+const FORMAT_KEYS: Record<FormatAction, string[]> = {
+  bold: ['Mod-b', 'Mod-B'],
+  italic: ['Mod-i', 'Mod-I'],
+  underline: ['Mod-u', 'Mod-U'],
+  strike: ['Mod-Shift-x'],
+  heading: ['Mod-0', 'Mod-1', 'Mod-2', 'Mod-3', 'Mod-4', 'Mod-5', 'Mod-6'],
+  bulletList: ['Mod-Shift-8'],
+  orderedList: ['Mod-Shift-7'],
+  taskList: ['Mod-Shift-9'],
+};
+
+/**
+ * Runs before every other shortcut. One the item's type does not have is used up here, so that neither
+ * the editor nor the browser's own contenteditable formatting acts on it. The schema stays the same.
+ */
+const formatGate = (itemType: () => ItemType) =>
+  Extension.create({
+    name: 'formatGate',
+    priority: 1001, // above Paragraph's 1000, which would otherwise take Mod-0
+    addKeyboardShortcuts: () =>
+      Object.fromEntries(
+        Object.entries(FORMAT_KEYS).flatMap(([action, keys]) =>
+          keys.map((key) => [key, () => !FORMAT_SETS[itemType()].includes(action as FormatAction)]),
+        ),
+      ),
+  });
+
 /** Puts the cursor at the end of the document, after a final protected block if there is one. */
 export function cursorAtEnd(ed: Editor): void {
   const { doc } = ed.state;
@@ -75,27 +162,45 @@ export function cursorAtEnd(ed: Editor): void {
 }
 
 // Order here is the mark rank order and must equal MARK_ORDER.
-export function pulpExtensions(): Extensions {
+export function pulpExtensions(itemType: () => ItemType = () => 'document'): Extensions {
   return [
+    formatGate(itemType),
     Document,
     PulpParagraph,
     Text,
     PulpHeading,
     Blockquote.extend({ content: 'paragraph+', ...noShortcuts }),
-    BulletList.extend({ group: 'block', ...noShortcuts, addProseMirrorPlugins: () => [] }),
+    // The `list` group is how toggleList finds the list it is in, to turn it off or convert it.
+    // Their own shortcuts are Mod-Shift-8, -7 and -9.
+    BulletList.extend({ group: 'block list', ...noRules, addProseMirrorPlugins: () => [] }),
     OrderedList.extend({
-      group: 'block',
-      ...noShortcuts,
+      group: 'block list',
+      ...noRules,
       addProseMirrorPlugins: () => [],
       addAttributes: () => ({ start: { default: 1 } }),
     }),
-    // ListItem keeps its Enter / Tab / Shift-Tab handling.
-    ListItem.extend({ content: 'paragraph (paragraph | bulletList | orderedList)*', ...noRules }),
+    TaskList.extend({ group: 'block list', ...noRules }),
+    // List items keep their Enter / Tab / Shift-Tab handling.
+    ListItem.extend({
+      content: itemContent,
+      ...noRules,
+      addKeyboardShortcuts() {
+        return innermostOnly(this.editor, this.name, this.parent?.());
+      },
+    }),
+    PulpTaskItem,
+    ChecklistKeys,
     HardBreak.extend(noRules),
     RawBlock,
     Bold.extend(noRules),
     Italic.extend(noRules),
-    Strike.extend({ excludes: 'subscript strike', ...noShortcuts }),
+    Strike.extend({
+      excludes: 'subscript strike',
+      ...noRules,
+      addKeyboardShortcuts() {
+        return { 'Mod-Shift-x': () => this.editor.commands.toggleStrike() };
+      },
+    }),
     Underline.extend(noRules),
     SmallCaps,
     Subscript.extend({ excludes: 'superscript strike subscript', ...noShortcuts }),

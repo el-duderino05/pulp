@@ -1,14 +1,33 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor as TiptapEditor } from '@tiptap/core';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
-import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import { saveDocument, type DocumentView } from '../app/core';
+import { itemLook } from '../components/itemLook';
+import ContextMenu from '../components/ContextMenu';
+import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/Icons';
+import UndoNotice from '../components/UndoNotice';
+import { t } from '../i18n/en';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
+import FormatBar from './FormatBar';
+import ProfileFacts, { type FactsHandle } from './ProfileFacts';
+import { nextTitle } from './profileTitle';
+import { ProfileSections, pruneEmptySections, sectionRanges } from './sections';
+import TitleField, { type TitleHandle } from './TitleField';
 import { countWords } from './words';
 
-export type EditorHandle = { flush(): Promise<boolean>; focus(): void; dirty(): boolean; lock(locked: boolean): void };
+export type EditorHandle = {
+  flush(): Promise<boolean>; commitTitle(): void; renameTitle(title: string): void;
+  focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+};
+
+// Body and facts save on their own; the screen hears about whichever is worse off.
+const RANK: Record<SaveState, number> = { saved: 0, unsaved: 1, saving: 2, failed: 3 };
+type Saver = 'body' | 'facts';
 
 type Props = {
   project: string;
@@ -18,19 +37,50 @@ type Props = {
   onEdited: () => void;
   onWords: (n: number) => void; // debounced, at most every 500 ms
   onReady?: (e: TiptapEditor) => void;
+  onRename: (title: string) => Promise<void>;
+  focusTitle?: boolean; // a note or profile just made
+  closing?: boolean; // the window is going: read-only whatever `lock` says, even for an item drawn meanwhile
 };
 
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
+  const titleRef = useRef<TitleHandle>(null);
+  const [held, setHeld] = useState(false); // by `lock`
+  const locked = held || closing;
   const saver = useRef<Autosaver | null>(null);
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
+  const factsRef = useRef<FactsHandle>(null);
+  // The notice at the bottom: something removed, with its undo, or why something was refused.
+  const [removal, setRemoval] = useState<{ n: number; message: string; undo?: () => void } | null>(null);
+  const removals = useRef(0);
+  const sheet = useRef<HTMLElement>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  const profile = doc.itemType === 'profile';
+  // The open section menu. `doc` is the text it was opened on: its index means nothing in any other.
+  const [menu, setMenu] = useState<{ index: number; top: number; right: number; doc: unknown } | null>(null);
+  const openMenu = useRef<(index: number, rect: DOMRect) => void>(() => {});
+  const states = useRef<Record<Saver, { s: SaveState; e?: unknown }>>({ body: { s: 'saved' }, facts: { s: 'saved' } });
+  const worst = (): Saver => (RANK[states.current.facts.s] > RANK[states.current.body.s] ? 'facts' : 'body');
+  const report = (who: Saver, s: SaveState, e?: unknown) => {
+    const before = states.current[worst()].s;
+    states.current[who] = { s, e };
+    const now = states.current[worst()];
+    // The other one's news must not bring back a dismissed failure.
+    if (worst() === who || now.s !== before) cb.current.onState(now.s, now.e);
+  };
+  const edited = () => { setRemoval(null); cb.current.onEdited(); };
+  const itemType = useRef(doc.itemType ?? 'document');
+  itemType.current = doc.itemType ?? 'document'; // read by the shortcuts, which are set up once
 
   const editor = useEditor({
-    extensions: pulpExtensions(),
+    extensions: [
+      ...pulpExtensions(() => itemType.current),
+      ...(profile ? [ProfileSections.configure({ onSectionMenu: (i, rect) => openMenu.current(i, rect) })] : []),
+    ],
     content: parseBody(doc.body),
     enableInputRules: false,
     enablePasteRules: false,
@@ -39,7 +89,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     onUpdate: ({ editor: ed, transaction }) => {
       if (!transaction.docChanged) return;
       saver.current?.edited();
-      cb.current.onEdited();
+      setMenu(null);
+      edited();
       clearTimeout(wordTimer.current);
       wordTimer.current = setTimeout(() => cb.current.onWords(countWords(ed.getJSON() as never)), 500);
     },
@@ -49,8 +100,11 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     if (!editor) return;
     const s = new Autosaver({
       save: (body) => saveDocument(project, id, body),
-      serialize: () => serializeBody(normalizeDoc(editor.getJSON() as never)),
-      onState: (st, e) => cb.current.onState(st, e),
+      serialize: () => {
+        const body = normalizeDoc(editor.getJSON() as never);
+        return serializeBody(profile ? pruneEmptySections(body) : body);
+      },
+      onState: (st, e) => report('body', st, e),
     });
     saver.current = s;
     onReady?.(editor);
@@ -68,16 +122,118 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   }, [editor, doc.title]);
 
   useImperativeHandle(ref, () => ({
-    flush: async () => (await saver.current?.flush()) ?? true,
+    flush: async () => { // both are tried, even when the first fails
+      const facts = (await factsRef.current?.flush()) ?? true;
+      const body = (await saver.current?.flush()) ?? true;
+      return facts && body;
+    },
+    commitTitle: () => { titleRef.current?.commit(); factsRef.current?.commitDraft(); },
+    renameTitle: (title) => titleRef.current?.rename(title),
     focus: () => { editor?.commands.focus(); },
-    dirty: () => saver.current?.dirty ?? false,
-    lock: (locked) => { editor?.setEditable(!locked); },
-  }), [editor]);
+    dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
+    lock: (on) => {
+      flushSync(() => { setHeld(on); setMenu(null); }); // now: nothing may take typing until the next redraw
+    },
+    locked: () => held, // not `closing`: what is on screen is still the newest text
+  }), [editor, held]);
+
+  // Before the browser paints, and inside the flushSync of whoever locks.
+  useLayoutEffect(() => {
+    if (editor && editor.isEditable === locked) editor.setEditable(!locked);
+  }, [editor, locked]);
+
+  const toBody = () => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setSelection(Selection.atStart(editor.state.doc)));
+    editor.view.focus(); // now: commands.focus() waits a frame
+  };
+  openMenu.current = (index, rect) => {
+    const box = wrap.current!.getBoundingClientRect();
+    setMenu({ index, top: rect.bottom - box.top, right: Math.max(0, box.right - rect.right), doc: editor!.state.doc });
+  };
+  const sectionButton = (i: number) => editor?.view.dom.querySelectorAll<HTMLElement>('.section-menu')[i];
+  const menuAnchor = useRef<HTMLDivElement>(null);
+  const menuIndex = useRef(0);
+  menuIndex.current = menu?.index ?? menuIndex.current;
+  // Stable: ContextMenu moves focus to its first item again whenever this changes.
+  const closeMenu = useCallback(() => {
+    // Escape, or a choice: focus goes back to the "…". A choice may then move it on.
+    if (menuAnchor.current?.contains(document.activeElement)) sectionButton(menuIndex.current)?.focus({ preventScroll: true });
+    setMenu(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
+  const menuItems = () => {
+    if (!editor || !menu) return [];
+    const i = menu.index;
+    const run = (action: () => void) => () => { if (editor.state.doc === menu.doc) action(); };
+    const move = (by: -1 | 1) => run(() => {
+      editor.commands.moveSection(i, by);
+      sectionButton(i + by)?.focus();
+    });
+    const rename = run(() => {
+      const { from } = sectionRanges(editor.state.doc)[i];
+      const end = from + editor.state.doc.nodeAt(from)!.nodeSize - 1;
+      editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from + 1, end)).scrollIntoView());
+      editor.view.focus();
+    });
+    const remove = run(() => {
+      editor.commands.removeSection(i); // first: the edit it makes closes any notice
+      editor.view.focus(); // so Ctrl+Z is the editor's
+      setRemoval({ n: ++removals.current, message: t('profile.sectionRemoved'), undo: () => { editor.view.focus(); editor.commands.undo(); } });
+    });
+    const last = sectionRanges(editor.state.doc).length - 1;
+    // Off at the ends, and where the move would lock sections: that one says why.
+    const way = (by: -1 | 1, end: boolean) => {
+      const refused = !end && !editor.can().moveSection(i, by);
+      return { disabled: end || refused, title: refused ? t('profile.moveLocks') : undefined, onSelect: move(by) };
+    };
+    return [
+      { label: t('profile.renameSection'), icon: <PencilIcon />, onSelect: rename },
+      { label: t('profile.sectionUp'), icon: <ArrowUpIcon />, hint: t('profile.sectionUpKey'), ...way(-1, i === 0) },
+      { label: t('profile.sectionDown'), icon: <ArrowDownIcon />, hint: t('profile.sectionDownKey'), ...way(1, i === last) },
+      { label: t('profile.removeSection'), icon: <TrashIcon />, onSelect: remove },
+    ];
+  };
+  const { Icon, word } = itemLook(doc.itemType, doc.profileKind);
+  const facts = doc.itemType === 'profile' ? doc.facts : undefined;
+  // A new character starts at First name; anything else, or one whose facts are read-only, at the title.
+  const nameFirst = !!focusTitle && doc.profileKind === 'character' && !!facts?.editable;
 
   return (
-    <article className="sheet">
-      <h1>{doc.title}</h1>
-      <EditorContent editor={editor} className="editor-body" />
+    <article className="sheet" ref={sheet}>
+      {word && <p className="kind-line"><Icon />{word}</p>}
+      <h1>
+        <TitleField ref={titleRef} title={doc.title} onCommit={onRename} onEnter={toBody} focusOnMount={focusTitle && !nameFirst} readOnly={locked} />
+      </h1>
+      {facts && (
+        <ProfileFacts
+          ref={factsRef} project={project} id={id} kind={doc.profileKind} facts={facts} locked={locked} focusFirstName={nameFirst}
+          onState={(st, e) => report('facts', st, e)} onEdited={edited}
+          onNames={(before, after) => titleRef.current?.follow((current) => nextTitle(current, before, after, t('untitled.character')))}
+          onRemoved={(undo) => setRemoval({ n: ++removals.current, message: t('profile.fieldRemoved'), undo })}
+        />
+      )}
+      <div ref={wrap} className={profile ? 'editor-wrap profile-body' : 'editor-wrap'}>
+        <EditorContent editor={editor} className="editor-body" />
+        {menu && !locked && (
+          <div ref={menuAnchor} className="section-anchor" style={{ top: menu.top, right: menu.right }}>
+            <ContextMenu items={menuItems()} onClose={closeMenu} />
+          </div>
+        )}
+      </div>
+      {profile && editor && (
+        <button type="button" className="back add-section" disabled={locked} onClick={() => {
+          if (editor.commands.addSection(t('profile.newSection'))) editor.view.focus();
+          else setRemoval({ n: ++removals.current, message: t('profile.addLocks') });
+        }}>
+          <PlusIcon />{t('profile.addSection')}
+        </button>
+      )}
+      {editor && <FormatBar editor={editor} itemType={itemType.current} />}
+      {removal && !locked && createPortal(
+        <UndoNotice key={removal.n} message={removal.message} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
+        sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet
+      )}
     </article>
   );
 });

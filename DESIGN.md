@@ -18,7 +18,7 @@ How Pulp looks and feels. Every screen follows this guide. Agreed with Gonçalo 
 | Identity and "you are here" | **Ink teal** | Wordmark, selected tree item, keyboard focus ring, links, active toggle | Big filled areas |
 | Main action | **Sealing-wax red** (dark) | The one main button on a screen (*Create project*, *Export*, *Publish*) | Errors, warnings, destructive actions, more than one button per screen |
 | Attention / error | **Ochre**, always with a warning icon | Error and warning messages (outlined box) | Decoration |
-| Destructive | Plain outlined button with a trash icon | *Move to trash*, *Empty trash* | Filled buttons, red |
+| Destructive | Standing alone: plain outlined button with an icon. In menus and rows: an icon and a clear name | *Move to trash*, *Empty trash*, the ✕ that removes a detail | Filled buttons, red |
 | Flags in the text | **Flag red** (a clear, ordinary red), with the flag icon in the margin | Red text or red highlight on flagged passages (master design: Flags) | Buttons, errors, anything that is not a flag |
 
 Sealing-wax red and flag red are two different colours and must never be swapped. Wax red is Pulp's dark trademark red, used only to fill the one main button. Flag red is brighter and sits only inside the writing.
@@ -169,7 +169,7 @@ For now the logo is the word **Pulp**, set in Gelasio 600, in ink teal. A proper
 - [ ] At most one wax-red button.
 - [ ] Errors use ochre plus an icon, never red.
 - [ ] Flag red appears only on flagged text, never on buttons or messages.
-- [ ] Destructive actions use an outlined button with an icon.
+- [ ] Destructive actions that stand alone use an outlined button with an icon; in menus and rows they use an icon and a clear name. Never filled, never red.
 - [ ] Colour is never the only signal.
 - [ ] Text contrast meets WCAG AA in Light, Sepia and Dark, and 7:1 in high contrast.
 - [ ] Works with grain off and with reduced motion.

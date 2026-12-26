@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
-  closeProject, createDocument, createFolder, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
+  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
   renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type SnapshotRow, type TreeNode,
 } from '../app/core';
@@ -17,10 +18,13 @@ import { SnapshotClock } from '../editor/snapshotClock';
 import { wordsLabel } from '../editor/words';
 import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
-import { CameraIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import ContextMenu from '../components/ContextMenu';
+import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import { itemLook } from '../components/itemLook';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
+import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
 
 const STATUS: Record<SaveState, 'editor.saved' | 'editor.saving' | 'editor.unsaved'> = {
@@ -38,6 +42,8 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
   }
   return null;
 }
+
+const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
 const NARROW = '(max-width: 720px)';
 // True in a narrow window; false where matchMedia is missing (tests, old webviews).
@@ -69,6 +75,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const busyRef = useRef(false);
   const editorRef = useRef<EditorHandle>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<string | null>(null); // its own: a click that follows the blur must not clear it
+  const renaming = useRef<Promise<void> | null>(null); // a title rename still on its way
+  const titleLost = useRef(false); // one failed: Back and close stop once, or the error goes with the screen
+  const titleFocus = useRef<string | null>(null); // the new item whose title takes the cursor, once
+  const [kindMenu, setKindMenu] = useState(false);
+  const profileRef = useRef<HTMLButtonElement>(null);
+  const closeKindMenu = useCallback(() => { setKindMenu(false); profileRef.current?.focus(); }, []);
   const [naming, setNaming] = useState(false);
   const [listing, setListing] = useState<SnapshotRow[] | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -88,6 +101,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const focusFirst = useRef(true); // opening a project puts the cursor in its first document, once
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
+  // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
+  const [quitting, setQuitting] = useState(false);
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId });
   live.current = { tree, selectedId, openId };
@@ -99,6 +114,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setBusy(true);
     setError(null);
     try {
+      await renaming.current; // tree changes never overlap a title rename
       await fn();
     } catch (e) {
       setError(friendlyMessage(e));
@@ -107,6 +123,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setBusy(false);
     }
   }, []);
+
+  const stopForLostTitle = () => {
+    const stop = titleLost.current;
+    titleLost.current = false;
+    return stop;
+  };
 
   // The path popover: Escape or a click outside closes it; focus goes back to the name.
   useEffect(() => {
@@ -156,7 +178,44 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   // False when the pending save failed: the open document stays so its text is never lost.
   // Every path that unmounts the editor goes through this, as late as possible.
-  const leaveDocument = async () => (await editorRef.current?.flush()) ?? true;
+  // The snapshot timer passes false: it must not commit a half-typed title.
+  const leaveDocument = async (commitTitle = true) => {
+    if (commitTitle) editorRef.current?.commitTitle();
+    for (;;) {
+      await renaming.current;
+      const seen = renaming.current;
+      if (!((await editorRef.current?.flush()) ?? true)) return false;
+      // Saving a character's names can start a rename, and typing can land while one runs: take it in and go round again.
+      // A failed rename has rolled its title back, so it is not sent again.
+      if (commitTitle) editorRef.current?.commitTitle();
+      if (renaming.current === seen && !editorRef.current?.dirty()) return true;
+    }
+  };
+
+  // Outside `act`, which drops calls while busy: the blur that commits a title is often followed by a click that must land.
+  const renameItem = (id: string, title: string) => {
+    const before = renaming.current; // one at a time, so the newest job covers them all
+    const job = (async () => {
+      if (before) await before; // never rejects: a failed rename does not stop the next
+      try {
+        await renameNode(pid, id, title);
+      } catch (e) {
+        setRenameError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
+        titleLost.current = true;
+        throw e;
+      }
+      setRenameError(null);
+      titleLost.current = false;
+      setDoc((d) => (d && live.current.openId === id ? { ...d, title } : d));
+      try {
+        setTree(await projectTree(pid));
+      } catch (e) {
+        setError(friendlyMessage(e));
+      }
+    })();
+    renaming.current = job.catch(() => {});
+    return job;
+  };
 
   // One clock per open document. The saved document stays safe if a snapshot fails, so errors only show.
   useEffect(() => {
@@ -164,7 +223,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const clock: SnapshotClock = new SnapshotClock({
       onDue: () => void (async () => {
         try {
-          if (!(await leaveDocument())) return; // the save warning is already showing
+          if (!(await leaveDocument(false))) return; // the save warning is already showing
           await takeSnapshot(pid, openId, { kind: 'timer' });
           clock.snapshotTaken();
         } catch (e) {
@@ -195,7 +254,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
-  const open = useCallback(async (id: string) => {
+  const open = useCallback(async (id: string, focusTitle = false) => {
+    // Already open and editable: what is on screen is the newest there is, so never read an older copy over it.
+    // A locked editor (a restore whose re-read failed) or a missing one is still reloaded.
+    if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) return;
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
@@ -203,13 +265,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     await closeSnapshot();
     const next = await readDocument(pid, id);
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
+    editorRef.current?.lock(true); // saved for the last time: it takes no typing until the new one replaces it
     setSaveError(null);
     setSaveState('saved');
     setInfo(null);
     backSnapshotFailed.current = false;
+    titleFocus.current = focusTitle ? id : null;
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
+    live.current.openId = id; // a rename that ends before the next render must not retitle this item
   }, [pid, closeSnapshot]);
 
   useEffect(() => {
@@ -245,6 +310,18 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setSelectedId(id);
       setRenamingId(id);
     });
+    const createItem = (kind: NewKind) => () => act(async () => {
+      const { tree: nodes, selectedId: sel, openId: shown } = live.current;
+      // A folder the writer selected wins; otherwise what counts is the open item, not a row the arrows passed over.
+      const folder = targetFolder(nodes, find(nodes, sel)?.node.kind === 'folder' ? sel : shown ?? sel, kind);
+      if (!folder || !(await leaveDocument())) return; // first, so nothing is made that could not then be opened
+      const title = t(`untitled.${kind}`);
+      const id = kind === 'note' ? await createNote(pid, folder, title) : await createProfile(pid, folder, title, kind);
+      await refresh();
+      setSelectedId(id);
+      setDrawer(false);
+      await open(id, true);
+    });
     const move = (by: number) => withSel(async (f) => {
       await reorderNode(pid, f.node.id, f.index + by);
       await refresh();
@@ -264,6 +341,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
         run: () => {
           refocus.current = !!document.activeElement?.closest('.editor-body'); // never steal focus
+          editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
       }),
@@ -277,6 +355,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }),
       registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
       registerCommand({ id: 'project.newFolder', label: 'command.newFolder', run: create('folder') }),
+      registerCommand({ id: 'project.newNote', label: 'command.newNote', run: createItem('note') }),
+      registerCommand({ id: 'project.newCharacter', label: 'command.newCharacter', run: createItem('character') }),
+      registerCommand({ id: 'project.newPlace', label: 'command.newPlace', run: createItem('place') }),
+      registerCommand({ id: 'project.newItem', label: 'command.newItem', run: createItem('item') }),
       registerCommand({
         id: 'project.rename', label: 'command.rename', enabled: can((f) => f.node.kind !== 'missing'),
         run: () => setRenamingId(live.current.selectedId),
@@ -291,19 +373,38 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'project.trash', label: 'command.trash', enabled: can(() => true),
         run: withSel(async (f) => {
           if (!(await leaveDocument())) return;
-          await trashNode(pid, f.node.id);
+          const hasOpen = !!find([f.node], live.current.openId);
+          const wasLocked = editorRef.current?.locked(); // by a restore that could not re-read: its old text must stay locked
+          if (hasOpen) editorRef.current?.lock(true);
+          try {
+            await trashNode(pid, f.node.id);
+          } catch (e) {
+            if (hasOpen && !wasLocked) editorRef.current?.lock(false);
+            throw e;
+          }
+          if (hasOpen) { // gone, even if the refresh fails: never leave it on screen, locked or not
+            setOpenId(null);
+            setDoc(null);
+            live.current.openId = null;
+          }
           await refresh();
         }),
       }),
       registerCommand({
         id: 'project.showTrash', label: 'library.trash',
         // The pane stays empty until the refresh on return re-reads the document, so a stale editor never exists.
-        run: () => act(async () => { if (await leaveDocument()) { setDoc(null); setView('trash'); } }),
+        run: () => act(async () => {
+          if (!(await leaveDocument())) return;
+          editorRef.current?.lock(true); // until the redraw removes it
+          titleFocus.current = null;
+          setDoc(null);
+          setView('trash');
+        }),
       }),
       registerCommand({
         id: 'nav.library', label: 'project.back',
         run: () => act(async () => {
-          if (!(await leaveDocument())) return;
+          if (!(await leaveDocument()) || stopForLostTitle()) return;
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
           editorRef.current?.lock(true);
           try {
@@ -325,7 +426,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       offs.forEach((off) => off());
       offSink();
     };
-  }, [view, pid, act, refresh, onBack, closeSnapshot]);
+  }, [view, pid, act, refresh, onBack, closeSnapshot, open]);
 
   // One handler for the life of the screen; it reaches the editor and clock through refs.
   useEffect(() => {
@@ -334,21 +435,21 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const handleClose = async () => {
       let saved = false;
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
-      if (!saved) {
-        if (!quitAnyway.current) {
-          quitAnyway.current = true;
-          setError(t('editor.closeBlocked'));
-          return;
-        }
-      } else {
+      if (stopForLostTitle()) return; // its banner is showing; closing again quits
+      if (!saved && !quitAnyway.current) {
+        quitAnyway.current = true;
+        setError(t('editor.closeBlocked'));
+        return;
+      }
+      flushSync(() => setQuitting(true)); // before any wait, so nothing is typed after the last save check
+      if (saved) {
         quitAnyway.current = false;
-        editorRef.current?.lock(true);
         await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
       }
       try {
         await getCurrentWindow().destroy();
       } catch (e) {
-        editorRef.current?.lock(false);
+        setQuitting(false);
         setError(friendlyMessage(e));
       }
     };
@@ -393,6 +494,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }
       // If this read fails the editor stays locked: it still holds the pre-restore text. Reopening reloads it.
       const next = await readDocument(pid, id);
+      titleFocus.current = null;
       setDoc(next);
       setRev((r) => r + 1);
       clockRef.current?.snapshotTaken();
@@ -416,8 +518,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setRenamingId(null);
     const f = find(live.current.tree, id);
     if (title === null || !title.trim() || !f || title === f.node.title) return;
+    // The open item goes through its title field, so a title following the names sees this one on its way.
+    const shown = editorRef.current;
+    if (id === live.current.openId && shown && !shown.locked()) { shown.renameTitle(title); return; }
     void act(async () => {
-      await renameNode(pid, id, title);
+      try {
+        await renameNode(pid, id, title);
+      } catch (e) {
+        setError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
+        return;
+      }
       await refresh();
     });
   };
@@ -458,6 +568,24 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         </div>
         <div className="project-add">
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newDocument')}><PlusIcon />{t('project.newDocument')}</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => run('project.newNote')}><PlusIcon />{t('project.newNote')}</button>
+          <div className="add-profile">
+            <button
+              type="button" ref={profileRef} className="btn" disabled={busy} aria-haspopup="menu" aria-expanded={kindMenu}
+              onMouseDown={(e) => { if (kindMenu) e.stopPropagation(); }} // or the menu closes and this click reopens it
+              onClick={() => setKindMenu((v) => !v)}
+            ><PlusIcon />{t('project.newProfile')}<CaretDownIcon size={14} /></button>
+            {kindMenu && (
+              <ContextMenu
+                onClose={closeKindMenu}
+                initial={PROFILE_KINDS.indexOf(preselectedKind(tree, selectedId))}
+                items={PROFILE_KINDS.map((k) => {
+                  const { Icon, word } = itemLook('profile', k);
+                  return { label: word, icon: <Icon />, onSelect: () => run(`project.new${k[0].toUpperCase()}${k.slice(1)}`) };
+                })}
+              />
+            )}
+          </div>
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newFolder')}><PlusIcon />{t('project.newFolder')}</button>
         </div>
         <div className="project-tree">
@@ -506,6 +634,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
+        {renameError && <ErrorBanner message={renameError} onDismiss={() => { setRenameError(null); titleLost.current = false; }} />}
         {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
           {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped
@@ -516,6 +645,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           )}
           {doc && openId && (
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc}
+              onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId} closing={quitting}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
               onReady={focusFirst.current ? (ed) => {
                 focusFirst.current = false;

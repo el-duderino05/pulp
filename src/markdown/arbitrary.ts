@@ -38,6 +38,11 @@ const arbTextNode: fc.Arbitrary<PulpNode> = fc.tuple(arbText, arbMarks).map(([te
   return node;
 });
 
+/** Text that looks like a task marker, with any formatting. */
+const arbMarkerText: fc.Arbitrary<PulpNode> = fc
+  .tuple(fc.constantFrom('[ ] ', '[x] ', '[X] ', '[ ]', '[x] a'), arbMarks)
+  .map(([text, marks]) => (marks.length > 0 ? { type: 'text', text, marks } : { type: 'text', text }));
+
 const arbInline: fc.Arbitrary<PulpNode[]> = fc.array(
   fc.oneof({ weight: 6, arbitrary: arbTextNode }, { weight: 1, arbitrary: fc.constant<PulpNode>({ type: 'hardBreak' }) }),
   { maxLength: 6 },
@@ -56,16 +61,23 @@ const arbQuote: fc.Arbitrary<PulpNode> = fc
   .array(arbParagraph, { minLength: 1, maxLength: 3 })
   .map((c) => ({ type: 'blockquote', content: c }));
 
-/** A bullet or numbered list whose items nest lists down to `depth` levels. */
+/** A bullet, numbered or task list whose items nest lists down to `depth` levels. */
 function arbList(depth: number): fc.Arbitrary<PulpNode> {
   const rest: fc.Arbitrary<PulpNode> =
     depth > 1 ? fc.oneof({ weight: 2, arbitrary: arbParagraph }, { weight: 1, arbitrary: arbList(depth - 1) }) : arbParagraph;
-  const item = fc
-    .tuple(arbParagraph, fc.array(rest, { maxLength: depth > 1 ? 2 : 1 }))
-    .map(([first, more]): PulpNode => ({ type: 'listItem', content: [first, ...more] }));
-  const items = fc.array(item, { minLength: 1, maxLength: 3 });
+  // Now and then an item's text looks like a task marker.
+  const first = fc.oneof(
+    { weight: 6, arbitrary: arbParagraph },
+    { weight: 1, arbitrary: fc.tuple(arbMarkerText, arbInline).map(([m, c]): PulpNode => ({ type: 'paragraph', content: [m, ...c] })) },
+  );
+  const blocks = fc.tuple(first, fc.array(rest, { maxLength: depth > 1 ? 2 : 1 })).map(([p, more]) => [p, ...more]);
+  const items = fc.array(blocks.map((content): PulpNode => ({ type: 'listItem', content })), { minLength: 1, maxLength: 3 });
+  const taskItem = fc
+    .tuple(fc.boolean(), blocks)
+    .map(([checked, content]): PulpNode => ({ type: 'taskItem', attrs: { checked }, content }));
   return fc.oneof(
     items.map((content): PulpNode => ({ type: 'bulletList', content })),
+    fc.array(taskItem, { minLength: 1, maxLength: 3 }).map((content): PulpNode => ({ type: 'taskList', content })),
     fc.tuple(fc.integer({ min: 0, max: 1000 }), items).map(([start, content]): PulpNode => ({
       type: 'orderedList',
       attrs: { start },
@@ -95,7 +107,7 @@ const arbTopLevel: fc.Arbitrary<PulpNode> = fc.oneof(
   { weight: 2, arbitrary: arbRaw },
 );
 
-const isList = (n: PulpNode | undefined): boolean => n?.type === 'bulletList' || n?.type === 'orderedList';
+const isList = (n: PulpNode | undefined): boolean => n?.type === 'bulletList' || n?.type === 'orderedList' || n?.type === 'taskList';
 const isRaw = (n: PulpNode | undefined): boolean => n?.type === 'rawBlock';
 
 /**
@@ -118,7 +130,7 @@ function inRuledLimit(blocks: PulpNode[], written: string[], runs: number[], i: 
   if (isList(prev)) {
     const read = readTopBlocks(md);
     const node = read.length === 1 ? convertTopBlock(read[0]) : undefined;
-    if (node?.type === prev!.type) {
+    if (node && nextRun(prev, 0, node) > 0) {
       const normal = normalizeDoc({ type: 'doc', content: [node] }).content![0];
       if (writeBlock(normal, nextRun(prev, runs[i - 1], normal)) === md) return true;
     }
@@ -146,9 +158,9 @@ export const arbDoc: fc.Arbitrary<PulpDoc> = fc.array(arbTopLevel, { maxLength: 
   return normalizeDoc({ type: 'doc', content: blocks });
 });
 
-const PREFIXES = ['- ', '* ', '1. ', '3) ', '> ', '# ', ' ', '    '];
-const FENCES = ['```', '~~~', '---', '***', '|', ': '];
-const INLINE = ['_x_', '**', '*', '~~', '~', '^', '[a](b)', '[a]{.underline}', '[a]{.mark}', '$', '@k', '\\', '&nbsp;', '&#32;', '<b>'];
+const PREFIXES = ['- ', '* ', '- [ ] ', '- [x] ', '* [ ] ', '- [X] ', '- [ ]', '1. ', '3) ', '> ', '# ', ' ', '    '];
+const FENCES = ['```', '~~~', '---', '***', '|', ': ', '[x]: /u'];
+const INLINE = ['[ ] ', '[x] ', '_x_', '**', '*', '~~', '~', '^', '[a](b)', '[a]{.underline}', '[a]{.mark}', '$', '@k', '\\', '&nbsp;', '&#32;', '<b>'];
 
 const arbFragment: fc.Arbitrary<string> = fc.oneof(
   { weight: 2, arbitrary: fc.constantFrom(...FENCES) },
