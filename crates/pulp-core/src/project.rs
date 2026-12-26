@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::time::SystemTime;
 
 pub use crate::brand::MANIFEST_FILE;
-use crate::header::{HeaderError, parse_markdown_item};
+use crate::content::IndexedItem;
+use crate::header::{HeaderError, ItemFile, parse_markdown_item};
 use crate::id::Id;
 use crate::manifest::{Manifest, ManifestError};
 use crate::reconcile::reconcile;
@@ -67,7 +68,10 @@ pub struct ScannedItem {
 pub struct Project<S: Storage> {
     pub(crate) storage: S,
     pub(crate) manifest: Manifest,
+    /// Where each item is.
     pub(crate) index: HashMap<Id, RelPath>,
+    /// What each item says. See `sync_content`.
+    pub(crate) content: HashMap<Id, IndexedItem>,
 }
 
 impl<S: Storage> Project<S> {
@@ -89,6 +93,7 @@ impl<S: Storage> Project<S> {
             storage,
             manifest,
             index: HashMap::new(),
+            content: HashMap::new(),
         })
     }
 
@@ -115,7 +120,13 @@ impl<S: Storage> Project<S> {
         }
 
         let before = manifest.clone();
-        let (index, found) = reconcile(&storage, &mut manifest, scan(&storage)?)?;
+        let mut scanned = Vec::new();
+        let mut files = HashMap::new();
+        for (item, file) in scan_items(&storage)? {
+            files.insert(item.path.clone(), file);
+            scanned.push(item);
+        }
+        let (index, found) = reconcile(&storage, &mut manifest, scanned)?;
         if manifest != before {
             storage.write_atomic(
                 &RelPath::root().join(MANIFEST_FILE),
@@ -127,14 +138,22 @@ impl<S: Storage> Project<S> {
         report.duplicates_trashed = found.duplicates_trashed;
         report.copies_reassigned = found.copies_reassigned;
         report.conflicts = found.conflicts;
-        Ok((
-            Project {
-                storage,
-                manifest,
-                index,
-            },
-            report,
-        ))
+        let content = index
+            .iter()
+            .filter_map(|(id, path)| {
+                let file = files.get(path).filter(|f| f.header.id == *id)?;
+                Some((id.clone(), IndexedItem::new(file)))
+            })
+            .collect();
+        let mut project = Project {
+            storage,
+            manifest,
+            index,
+            content,
+        };
+        // Reads only the copies that `reconcile` rewrote with a new id.
+        project.sync_content(&[]);
+        Ok((project, report))
     }
 
     pub fn manifest(&self) -> &Manifest {
@@ -156,6 +175,11 @@ impl<S: Storage> Project<S> {
 /// reader. Unreadable files and subfolders are skipped; only a failure to
 /// list the root fails the scan. Sorted by path.
 pub fn scan<S: Storage>(storage: &S) -> Result<Vec<ScannedItem>, ProjectError> {
+    Ok(scan_items(storage)?.into_iter().map(|(i, _)| i).collect())
+}
+
+/// `scan`, with what was read from each file.
+fn scan_items<S: Storage>(storage: &S) -> Result<Vec<(ScannedItem, ItemFile)>, ProjectError> {
     let mut found = Vec::new();
     let mut pending = vec![RelPath::root()];
     while let Some(dir) = pending.pop() {
@@ -175,25 +199,26 @@ pub fn scan<S: Storage>(storage: &S) -> Result<Vec<ScannedItem>, ProjectError> {
                 }
                 pending.push(path);
             } else if entry.name.to_lowercase().ends_with(".md")
-                && let Some(id) = read_item_id(storage, &path)
+                && let Some(file) = read_item_file(storage, &path)
             {
-                found.push(ScannedItem {
-                    id,
+                let item = ScannedItem {
+                    id: file.header.id.clone(),
                     path,
                     modified: entry.modified,
-                });
+                };
+                found.push((item, file));
             }
         }
     }
-    found.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+    found.sort_by(|(a, _), (b, _)| a.path.as_str().cmp(b.path.as_str()));
     Ok(found)
 }
 
-fn read_item_id<S: Storage>(storage: &S, path: &RelPath) -> Option<Id> {
+fn read_item_file<S: Storage>(storage: &S, path: &RelPath) -> Option<ItemFile> {
     let text = String::from_utf8(storage.read(path).ok()?).ok()?;
     let item = parse_markdown_item(&text).ok()?;
     check_readable(item.header.min_reader).ok()?;
-    Some(item.header.id)
+    Some(item)
 }
 
 #[cfg(test)]

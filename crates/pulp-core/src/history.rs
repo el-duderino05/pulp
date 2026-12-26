@@ -289,6 +289,7 @@ impl<S: Storage> Project<S> {
                     .cloned()
                     .ok_or_else(|| ProjectError::NotFound(id.clone()))?;
                 self.storage.write_atomic(&path, &bytes)?;
+                self.sync_content(std::slice::from_ref(id));
             }
             HistoryTarget::Manifest => {
                 let current = self.manifest_bytes_or_memory()?;
@@ -296,6 +297,7 @@ impl<S: Storage> Project<S> {
                 let manifest = load_manifest(&bytes)?;
                 self.storage.write_atomic(&manifest_path(), &bytes)?;
                 self.manifest = manifest;
+                self.sync_content(&[]);
             }
         }
         Ok(())
@@ -365,6 +367,7 @@ impl<S: Storage> Project<S> {
             self.rollback_undo(&steps, manifest.as_ref(), state, &applied);
             return Err(e);
         }
+        self.sync_steps(&steps);
         Ok(())
     }
 
@@ -784,6 +787,13 @@ impl<S: Storage> Project<S> {
                 .write_atomic(&manifest_path(), &m.current_bytes);
         }
         self.restore(state);
+        // A file that could not be put back keeps the undone text.
+        self.sync_steps(steps);
+    }
+
+    fn sync_steps(&mut self, steps: &[ItemStep]) {
+        let ids: Vec<Id> = steps.iter().map(|s| s.id.clone()).collect();
+        self.sync_content(&ids);
     }
 }
 

@@ -252,8 +252,11 @@ impl<S: Storage> Project<S> {
             self.restore(snap);
             let dir = entry_dir(&entry_id);
             put_back(&self.storage, &dir, &stored_pairs(&dir, &files));
+            // The file is still in the trash if it could not be put back.
+            self.sync_content(std::slice::from_ref(id));
             return Err(e);
         }
+        self.sync_content(std::slice::from_ref(id));
         Ok(entry_id)
     }
 
@@ -295,8 +298,13 @@ impl<S: Storage> Project<S> {
             self.restore(snap);
             let dir = entry_dir(&entry_id);
             put_back(&self.storage, &dir, &stored_pairs(&dir, &files));
+            // The files are still in the trash if they could not be put back.
+            let mut ids = Vec::new();
+            item_ids_in(&Node::Folder(node), &mut ids);
+            self.sync_content(&ids);
             return Err(e);
         }
+        self.sync_content(&[]);
         Ok(entry_id)
     }
 
@@ -328,7 +336,9 @@ impl<S: Storage> Project<S> {
         if !self.storage.exists(&dir) {
             return Err(ProjectError::NotFound(entry.clone()));
         }
-        Ok(self.storage.discard(&dir)?)
+        self.storage.discard(&dir)?;
+        self.sync_content(&[]);
+        Ok(())
     }
 
     /// Removes every entry from the project trash for good: on a computer they go to the system trash, on Android they are deleted permanently; returns how many.
@@ -345,6 +355,7 @@ impl<S: Storage> Project<S> {
                 count += 1;
             }
         }
+        self.sync_content(&[]);
         Ok(count)
     }
 
@@ -380,6 +391,7 @@ impl<S: Storage> Project<S> {
         // Done and saved: the entry is spent. Leftovers here cannot lose work.
         let _ = self.storage.remove_file(&dir.join(ENTRY_FILE));
         let _ = self.storage.remove_dir(&dir);
+        self.sync_content(&[e.item_id]);
         Ok(())
     }
 

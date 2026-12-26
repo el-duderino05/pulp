@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_norway::{Mapping, Value};
 
-use crate::header::ItemHeader;
+use crate::header::{ItemHeader, ItemType};
 
 const NAMES: &str = "names";
 const FIELDS: &str = "fields";
@@ -83,6 +83,15 @@ fn read_field(row: &Mapping, editable: &mut bool) -> ProfileField {
         label: part("label"),
         value: part("value"),
     }
+}
+
+/// A profile's `profileKind` as written, including kinds Pulp does not know.
+pub(crate) fn profile_kind(header: &ItemHeader) -> Option<String> {
+    if header.item_type != ItemType::Profile {
+        return None;
+    }
+    let kind = header.extra.get("profileKind")?;
+    kind.as_str().map(str::to_string)
 }
 
 /// Reads what it can from a hand-edited header.

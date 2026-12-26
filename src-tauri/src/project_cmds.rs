@@ -64,6 +64,9 @@ pub struct DocumentView {
 }
 
 fn title_of<S: Storage>(p: &Project<S>, id: &Id) -> String {
+    if let Some(item) = p.content(id) {
+        return item.title.clone();
+    }
     p.read_item(id).map_or_else(
         |_| format!("Untitled item (…{})", id.short()),
         |i| i.header.title,
@@ -103,8 +106,12 @@ pub fn first_document(tree: &[TreeNode]) -> Option<Id> {
     })
 }
 
-fn describe(path: &Path, project: &Project<FsStorage>, report: ReportView) -> OpenedProject {
-    let tree = project.tree();
+fn describe(
+    path: &Path,
+    project: &Project<FsStorage>,
+    tree: Vec<TreeNode>,
+    report: ReportView,
+) -> OpenedProject {
     OpenedProject {
         id: project.manifest().id.to_string(),
         name: project.manifest().name.clone(),
@@ -143,7 +150,7 @@ pub fn open_project_with(state: &AppState, path: &Path) -> Result<OpenedProject,
             let p = session.lock().expect("project lock");
             (
                 p.manifest().id.to_string(),
-                describe(path, &p, ReportView::default()),
+                describe(path, &p, p.tree(), ReportView::default()),
             )
         }
         None => {
@@ -151,7 +158,12 @@ pub fn open_project_with(state: &AppState, path: &Path) -> Result<OpenedProject,
             // Housekeeping only: a failed thinning must never stop the project opening.
             let _ = project.thin_history(chrono::Utc::now());
             let id = project.manifest().id.to_string();
-            let opened = describe(path, &project, view_of(&project, &report));
+            let opened = describe(
+                path,
+                &project,
+                project.opened_tree(),
+                view_of(&project, &report),
+            );
             state
                 .projects
                 .lock()
