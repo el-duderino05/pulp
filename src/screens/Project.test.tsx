@@ -3142,6 +3142,49 @@ describe('Write, narrow windows and phones', () => {
     expect(document.activeElement).toBe(barButton(t('panel.name')));
   });
 
+  it('Ctrl+E with the focus in search over the page leaves it there once search is docked', async () => {
+    mock({ search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    const before = chapter();
+    await act(() => runCommand('search.open'));
+    await act(() => runCommand('editor.toggleMode'));
+    await frames();
+    await user.keyboard('storm');
+    expect(searchBox().value).toBe('storm');
+    expect(chapter()).toBe(before);
+  });
+
+  it('Ctrl+E from a button in the floating panel leaves the focus there once the panel is docked', async () => {
+    mock({ links_to: () => [], project_view: () => ({ panelOpen: true, recent: [] }) });
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    await act(() => runCommand('panel.toggle'));
+    const button = sidePanel()!.querySelector('button')!;
+    act(() => button.focus());
+    await act(() => runCommand('editor.toggleMode'));
+    await frames();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('Escape in a rename box on screen ends the rename and leaves the tree drawer', async () => {
+    widths(NARROW_Q, TIGHT_Q);
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await openers.tree(user);
+    item('Chapter 2').focus();
+    await user.keyboard('{F2}');
+    expect(document.querySelector('.tree-rename')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('.tree-rename')).toBeNull();
+    expect(treeDrawer()).toBeTruthy();
+  });
+
   it('a rename box out of sight does not take the Escape', async () => {
     mock({ links_to: () => [] });
     const user = userEvent.setup();

@@ -261,7 +261,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     if (floats && panelWanted.current) void setPanel(false); // one thing over the page at a time, once the box has the focus
   };
   const closeSearch = () => {
-    const a = document.activeElement;
+    const a = document.activeElement as HTMLElement | null;
     const had = a === document.body || !!searchRef.current?.contains(a);
     layers.current++;
     flushSync(() => setSearching(false));
@@ -649,6 +649,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   useEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;
+    const a = document.activeElement as HTMLElement | null;
+    if (usable(a) && a.closest('.side, .search-side')) return; // a layer that only changed its place keeps it
     editorRef.current?.focus();
   }, [mode]);
 
@@ -908,7 +910,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
                   return;
                 }
                 if (!first) return;
-                const a = document.activeElement;
+                const a = document.activeElement as HTMLElement | null;
                 if (a && a !== document.body) return; // never steal focus the user already moved
                 cursorAtEnd(ed); // carry on writing
                 ed.view.focus(); // now, not a frame later, when the user may have moved on
