@@ -346,3 +346,12 @@ describe('a web address dropped on the text becomes a link', () => {
     expect(m.editor.state.doc.textContent).toBe('twoone ');
   });
 });
+
+it('on a phone, where nothing fits beside the text, the card says Show', async () => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(max-width: 480px)' }));
+  try {
+    const m = await mount(`${item} was here`);
+    m.click(3);
+    expect(buttons()).toEqual(['Show', 'Change', 'Unlink']);
+  } finally { vi.unstubAllGlobals(); }
+});

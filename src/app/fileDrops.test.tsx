@@ -32,3 +32,12 @@ it('a link dropped on a button inside the text, which the editor leaves alone, i
   }
   off();
 });
+
+it('a link dropped on a read-only preview is stopped', () => {
+  document.body.innerHTML = '<div class="preview"><div contenteditable="false"><p>body <a href="https://a.example">link</a></p></div></div>';
+  const off = ignoreFileDrops(window);
+  for (const type of ['dragover', 'drop']) {
+    for (const on of [document.querySelector('p')!, document.querySelector('a')!.firstChild!]) expect(drag(on, type, ['text/uri-list', 'text/plain'])).toBe(true);
+  }
+  off();
+});

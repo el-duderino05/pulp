@@ -3,7 +3,7 @@
 // Errors: serializeBody and normalizeDoc throw UnsupportedContentError for an unknown node or
 // mark type, and checkDoc (called by both) throws a RangeError or TypeError for a structurally
 // invalid document. They are not wrapped.
-export { parseBody } from './parse';
+export { parseBody, rawBlockTexts } from './parse';
 export { serializeBody } from './serialize';
 export { normalizeDoc, UnsupportedContentError } from './normalize';
 export { pulpSchema, checkDoc } from './schema';

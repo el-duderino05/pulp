@@ -4,9 +4,9 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, noteOpened, projectTree, readDocument,
-  renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
-  type DocumentView, type OpenedProject, type SnapshotRow, type TreeNode,
+  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, noteOpened, projectTree, projectView, readDocument,
+  renameNode, reorderNode, restoreSnapshot, setPanelOpen, takeSnapshot, trashNode,
+  type DocumentView, type OpenedProject, type Place, type SnapshotRow, type TreeNode,
 } from '../app/core';
 import { registerCommand, runCommand, setErrorSink } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
@@ -22,13 +22,14 @@ import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
 import { cleanHref } from '../markdown';
 import ContextMenu from '../components/ContextMenu';
-import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, MenuIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
+import SidePanel from './SidePanel';
 import { useEntries } from './useEntries';
 
 const STATUS: Record<SaveState, 'editor.saved' | 'editor.saving' | 'editor.unsaved'> = {
@@ -53,18 +54,20 @@ const makeItem = (project: string, folder: string, title: string, kind: NewKind)
 const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
 const NARROW = '(max-width: 720px)';
-// True in a narrow window; false where matchMedia is missing (tests, old webviews).
-function useNarrow() {
-  const mql = () => (typeof window.matchMedia === 'function' ? window.matchMedia(NARROW) : null);
-  const [narrow, setNarrow] = useState(() => mql()?.matches ?? false);
+const TIGHT = '(max-width: 1100px)'; // the tree, the page and the side panel do not fit beside each other
+// False where matchMedia is missing (tests, old webviews).
+function useMedia(query: string) {
+  const mql = () => (typeof window.matchMedia === 'function' ? window.matchMedia(query) : null);
+  const [matches, setMatches] = useState(() => mql()?.matches ?? false);
   useEffect(() => {
     const m = mql();
     if (!m) return;
-    const on = () => setNarrow(m.matches);
+    const on = () => setMatches(m.matches);
     on();
     return watchMedia(m, on);
-  }, []);
-  return narrow;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+  return matches;
 }
 
 export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
@@ -99,7 +102,22 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [where, setWhere] = useState(false);
   const whereRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
-  const narrow = useNarrow();
+  const narrow = useMedia(NARROW);
+  const tight = useMedia(TIGHT) || narrow;
+  // The side panel stands beside the page, and the project remembers that. In Write or a tight window it lies over
+  // the page instead, only when asked for and only until it is put away.
+  const floats = mode === 'write' || tight;
+  const [docked, setDocked] = useState(false);
+  const [floating, setFloating] = useState(false);
+  const panelShown = floats ? floating : docked;
+  const panelWanted = useRef(false); // ahead of `panelShown` while the text is being saved
+  const panelTouched = useRef(false); // the remembered state came too late to matter
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelBtn = useRef<HTMLButtonElement>(null);
+  const cameFrom = useRef<HTMLElement | null>(null); // had the focus before the floating panel took it
+  const [preview, setPreview] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const diskChanged = useCallback(() => setVersion((v) => v + 1), []); // the panel reads again
   const [drawer, setDrawer] = useState(false);
   const drawerBtn = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -107,14 +125,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const refocus = useRef(false);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
-  const focusFirst = useRef(true); // the next item to appear takes the cursor: a project's first document, or a link's target
+  const focusFirst = useRef(true); // a project's first document takes the cursor
+  const jump = useRef<{ place?: Place | null } | null>(null); // the next item to appear was chosen in the side panel
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
   const [quitting, setQuitting] = useState(false);
   // Commands read the latest state through this, so they can be registered once per view.
-  const live = useRef({ tree, selectedId, openId });
-  live.current = { tree, selectedId, openId };
+  const live = useRef({ tree, selectedId, openId, floats });
+  live.current = { tree, selectedId, openId, floats };
 
   // One action at a time; a failure shows a friendly message and leaves the tree as it was.
   const act = useCallback(async (fn: () => Promise<void>) => {
@@ -165,12 +184,58 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     return () => document.removeEventListener('keydown', key);
   }, [drawer, where, moving, naming, listing, renamingId]);
 
+  useEffect(() => { panelWanted.current = panelShown; }, [panelShown]);
+  useEffect(() => { setFloating(false); }, [mode, tight]);
+  useEffect(() => { if (floating) panelRef.current?.focus(); }, [floating]);
+  useEffect(() => {
+    projectView(pid).then((v) => { if (!panelTouched.current) setDocked(!!v?.panelOpen); }).catch(() => {}); // stays closed
+  }, [pid]);
+
+  const setPanel = async (show: boolean) => {
+    if (show && !panelWanted.current) cameFrom.current = document.activeElement as HTMLElement | null;
+    panelWanted.current = show;
+    // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
+    if (show) await editorRef.current?.flush();
+    if (panelWanted.current !== show) return; // changed their mind meanwhile
+    if (!show) {
+      if (panelRef.current?.contains(document.activeElement)) {
+        const from = live.current.floats && cameFrom.current?.isConnected && cameFrom.current !== document.body ? cameFrom.current : panelBtn.current;
+        if (from) from.focus({ preventScroll: true });
+        else editorRef.current?.focus();
+      }
+      setPreview(null);
+    }
+    if (live.current.floats) { setFloating(show); return; }
+    panelTouched.current = true;
+    setDocked(show);
+    setPanelOpen(pid, show).catch(() => {}); // only how the project opens next time depends on it
+  };
+  const togglePanel = useRef(() => {});
+  togglePanel.current = () => { setDrawer(false); void setPanel(!panelWanted.current); };
+  // A link, in the text or in the preview, shows its item here.
+  const showItem = async (id: string) => {
+    const from = live.current.openId;
+    if (!((await editorRef.current?.flush()) ?? true) || live.current.openId !== from) return; // the save warning is showing, or the writer moved on
+    setPreview(id);
+    if (!panelWanted.current) await setPanel(true);
+  };
+  // The list shows at once, and again when the save has reached the index.
+  const closePreview = useCallback(() => { setPreview(null); void editorRef.current?.flush(); }, []);
+  useEffect(() => {
+    if (!floating) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing) void setPanel(false); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [floating, where, moving, naming, listing]);
+
   const run = (id: string) => runCommand(id).catch((e) => setError(friendlyMessage(e)));
 
   // The tree is always replaced with what the core says, never patched locally.
   const refresh = useCallback(async () => {
     const next = await projectTree(pid);
     setTree(next);
+    diskChanged();
     const { selectedId: sel, openId: open } = live.current;
     if (sel && !find(next, sel)) setSelectedId(null);
     if (open && !find(next, open)) {
@@ -178,13 +243,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setDoc(null);
     } else if (open) setDoc(await readDocument(pid, open)); // titles may have changed
     setTrashCount(((await listProjectTrash(pid)) ?? []).length);
-  }, [pid]);
+  }, [pid, diskChanged]);
 
   const onSaveState = useCallback((s: SaveState, e?: unknown) => {
     setSaveState(s);
     if (s === 'failed') setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) }));
-    else if (s === 'saved') { setSaveError(null); quitAnyway.current = false; }
-  }, []);
+    else if (s === 'saved') { setSaveError(null); quitAnyway.current = false; diskChanged(); }
+  }, [diskChanged]);
 
   // False when the pending save failed: the open document stays so its text is never lost.
   // Every path that unmounts the editor goes through this, as late as possible.
@@ -219,6 +284,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       setDoc((d) => (d && live.current.openId === id ? { ...d, title } : d));
       try {
         setTree(await projectTree(pid));
+        diskChanged();
       } catch (e) {
         setError(friendlyMessage(e));
       }
@@ -264,10 +330,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
-  const open = useCallback(async (id: string, focus?: 'title' | 'text') => {
+  const open = useCallback(async (id: string, focus?: 'title' | 'text', place?: Place | null) => {
     // Already open and editable: what is on screen is the newest there is, so never read an older copy over it.
     // A locked editor (a restore whose re-read failed) or a missing one is still reloaded.
-    if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) return;
+    if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) {
+      setPreview(null);
+      if (focus === 'text' && !(place && editorRef.current.select(place))) editorRef.current.focus();
+      return;
+    }
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
       return;
@@ -281,7 +351,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setInfo(null);
     backSnapshotFailed.current = false;
     titleFocus.current = focus === 'title' ? id : null;
-    if (focus === 'text') focusFirst.current = true;
+    jump.current = focus === 'text' ? { place } : null;
+    setPreview(null);
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
@@ -352,10 +423,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
         run: () => {
-          refocus.current = !!document.activeElement?.closest('.editor-body'); // never steal focus
+          refocus.current = !!document.activeElement?.closest('.editor-body, .side-panel'); // never steal focus; the panel may go
           editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
+      }),
+      registerCommand({
+        id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', enabled: () => !!live.current.openId,
+        run: () => togglePanel.current(),
       }),
       registerCommand({
         id: 'editor.link', label: 'command.link', shortcut: 'Ctrl+K', enabled: () => !!live.current.openId,
@@ -518,6 +593,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       clockRef.current?.snapshotTaken();
       setSaveError(null);
       setSaveState('saved');
+      diskChanged();
       setInfo(t('snapshot.restored'));
     });
   };
@@ -534,7 +610,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   };
   const links: LinkHost = {
     find: findItem,
-    show: (id) => { setSelectedId(id); void act(() => open(id, 'text')); },
+    show: (id) => void showItem(id),
     openWeb: (address) => {
       // The scheme in lower case: the opener's list of allowed addresses minds the case.
       const href = cleanHref(address)?.replace(/^\w+/, (scheme) => scheme.toLowerCase());
@@ -647,7 +723,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       <main className="project-main desk">
         <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
           {narrow && !write && (
-            <button type="button" ref={drawerBtn} className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}><SidebarIcon /></button>
+            <button type="button" ref={drawerBtn} className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={() => setDrawer((d) => !d)}><MenuIcon /></button>
           )}
           {write ? (
             <>
@@ -668,6 +744,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
             <span className="slim-end">
               <button type="button" className="btn-icon" aria-label={t('snapshot.save')} title={t('snapshot.save')} disabled={!openId} onClick={() => run('snapshot.save')}><CameraIcon /></button>
               <button type="button" className="btn-icon" aria-label={t('snapshot.list')} title={t('snapshot.list')} disabled={!openId} onClick={() => run('snapshot.list')}><ClockIcon /></button>
+              <button type="button" ref={panelBtn} className="btn-icon" aria-label={t('panel.name')} title={t('panel.name')} aria-expanded={panelShown && !!openId} disabled={!openId} onClick={() => run('panel.toggle')}><SidebarIcon /></button>
             </span>
           )}
         </div>
@@ -687,16 +764,43 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
             <Editor key={`${openId}:${rev}`} ref={editorRef} project={pid} id={openId} doc={doc} links={links}
               onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId} closing={quitting}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
-              onReady={focusFirst.current ? (ed) => {
+              onReady={(ed) => {
+                const to = jump.current;
+                const first = focusFirst.current;
+                jump.current = null;
                 focusFirst.current = false;
+                if (to) { // the writer asked to go there; without a place, or when it is gone, to the start
+                  if (to.place && editorRef.current?.select(to.place)) return;
+                  ed.view.dom.closest('.project-scroll')!.scrollTop = 0; // still where the last item was
+                  ed.view.focus();
+                  return;
+                }
+                if (!first) return;
                 const a = document.activeElement;
                 if (a && a !== document.body) return; // never steal focus the user already moved
                 cursorAtEnd(ed); // carry on writing
                 ed.view.focus(); // now, not a frame later, when the user may have moved on
-              } : undefined} />
+              }} />
           )}
         </div>
       </main>
+      {panelShown && openId && (<>
+        {floats && !write && <div className="drawer-scrim" onClick={() => void setPanel(false)} />}
+        <div
+          ref={panelRef} tabIndex={-1} aria-label={t('panel.name')} className={floats ? 'side side-over' : 'side'}
+          {...(floats ? { role: 'dialog', 'aria-modal': false } : { role: 'complementary' })}
+        >
+          <SidePanel
+            project={pid} itemId={openId} itemType={doc?.itemType} preview={preview} version={version} find={findItem}
+            onOpen={(id, place) => {
+              if (floats) void setPanel(false);
+              setSelectedId(id);
+              void act(() => open(id, 'text', place));
+            }}
+            onPreview={(id) => void showItem(id)} onBack={closePreview} onClose={() => void setPanel(false)} openWeb={links.openWeb}
+          />
+        </div>
+      </>)}
       {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}
       {moving && current && (

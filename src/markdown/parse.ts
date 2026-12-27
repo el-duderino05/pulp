@@ -378,6 +378,23 @@ export function readTopBlocks(src: string): TopBlock[] {
   return topLevelBlocks(md.parse(src, {}));
 }
 
+/** An inline token's words as the index has them (reader.rs): a line break in the file is a space. */
+function inlineText(tokens: readonly Token[]): string {
+  return tokens.map((tok) => {
+    if (tok.type === 'softbreak') return ' ';
+    if (tok.type === 'hardbreak') return '\n';
+    return tok.type === 'image' ? inlineText(tok.children ?? []) : tok.content;
+  }).join('');
+}
+
+/** The text of each block in a raw block's Markdown, as the index has it: paragraphs, headings, table cells, code and HTML. */
+export function rawBlockTexts(markdown: string): string[] {
+  return md.parse(prepareSource(markdown), {}).flatMap((tok) => {
+    if (tok.type === 'inline') return [inlineText(tok.children ?? [])];
+    return ['fence', 'code_block', 'html_block'].includes(tok.type) ? [tok.content] : [];
+  });
+}
+
 /** Whether `a` and `b`, written with one blank line between, are read as one top-level block. */
 export function runTogether(a: string, b: string): boolean {
   const bStart = a.split('\n').length + 1;

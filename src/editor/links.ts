@@ -19,6 +19,8 @@ export type LinkHost = {
   load(): Promise<void>; // reads again what `choices` looks through
   create(kind: NewKind, title: string): Promise<string | null>; // the new item's ID; null when it was not made
 };
+/** All it takes to show links and to go where they lead. */
+export type LinkFollower = Pick<LinkHost, 'find' | 'show' | 'openWeb'>;
 type Link = { from: number; to: number; href: string };
 
 const hrefOf = (el: HTMLElement): string | null => cleanHref(el.getAttribute('href') ?? '');
@@ -83,7 +85,7 @@ export function openCard(view: EditorView): boolean {
 }
 
 /** Goes where the link leads. False when it leads nowhere. */
-export function follow(link: Link, host: LinkHost): boolean {
+export function follow(link: Pick<Link, 'href'>, host: LinkFollower): boolean {
   const id = itemIdOf(link.href);
   if (id === null) host.openWeb(link.href);
   else if (host.find(id)) host.show(id);
@@ -112,7 +114,7 @@ function icon(kind: keyof typeof PATHS): HTMLElement {
   return el;
 }
 
-function decorate(doc: ProseMirrorNode, host: LinkHost): DecorationSet {
+function decorate(doc: ProseMirrorNode, host: LinkFollower): DecorationSet {
   const shown: Decoration[] = [];
   doc.descendants((node, pos) => {
     if (!node.isTextblock) return;
@@ -152,7 +154,7 @@ function dropAddress(view: EditorView, event: DragEvent): boolean {
 }
 
 /** What the writer sees and does with links: clicks, keys, the card's state, broken links, and addresses dropped in. */
-export const PulpLinks = (host: () => LinkHost) => Extension.create({
+export const PulpLinks = (host: () => LinkFollower) => Extension.create({
   name: 'pulpLinks',
   priority: 102, // before ChecklistKeys' Mod-Enter, and before LinkMark's guard, which ends the click
   addKeyboardShortcuts() {

@@ -46,6 +46,7 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
   const item = id === null ? null : host.find(id);
   const { Icon, word } = itemLook(item?.itemType, item?.profileKind);
   const kind = word || t('project.newDocument');
+  const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 480px)').matches; // nothing fits beside
   const back = () => { closeCard(view); view.focus(); };
 
   return (
@@ -83,7 +84,7 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
       <div className="link-card-actions">
         {(id === null || item) && (
           <button type="button" className="btn" onClick={() => { back(); follow(card, host); }}>
-            {id === null ? <><ArrowSquareOutIcon />{t('link.openWeb')}</> : <><SidebarIcon />{t('link.showBeside')}</>}
+            {id === null ? <><ArrowSquareOutIcon />{t('link.openWeb')}</> : <><SidebarIcon />{t(phone ? 'link.show' : 'link.showBeside')}</>}
           </button>
         )}
         <button type="button" className="btn" onClick={() => { closeCard(view); openBox(view, card); }}>
