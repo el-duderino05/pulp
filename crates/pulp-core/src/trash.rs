@@ -243,7 +243,14 @@ impl<S: Storage> Project<S> {
             files: Vec::new(),
             folder_node: None,
         };
-        let entry_id = store_in_trash(&self.storage, &files, entry)?;
+        let entry_id = match store_in_trash(&self.storage, &files, entry) {
+            Ok(stored) => stored,
+            Err(e) => {
+                // As below: they may not all have been put back.
+                self.sync_content(std::slice::from_ref(id));
+                return Err(e);
+            }
+        };
 
         let snap = self.capture_state();
         self.manifest.remove_node(id);
@@ -289,7 +296,16 @@ impl<S: Storage> Project<S> {
             files: Vec::new(),
             folder_node: Some(node.clone()),
         };
-        let entry_id = store_in_trash(&self.storage, &files, entry)?;
+        let mut ids = Vec::new();
+        item_ids_in(&Node::Folder(node.clone()), &mut ids);
+        let entry_id = match store_in_trash(&self.storage, &files, entry) {
+            Ok(stored) => stored,
+            Err(e) => {
+                // As below: they may not all have been put back.
+                self.sync_content(&ids);
+                return Err(e);
+            }
+        };
 
         let snap = self.capture_state();
         self.manifest.remove_node(id);
@@ -299,8 +315,6 @@ impl<S: Storage> Project<S> {
             let dir = entry_dir(&entry_id);
             put_back(&self.storage, &dir, &stored_pairs(&dir, &files));
             // The files are still in the trash if they could not be put back.
-            let mut ids = Vec::new();
-            item_ids_in(&Node::Folder(node), &mut ids);
             self.sync_content(&ids);
             return Err(e);
         }

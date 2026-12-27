@@ -207,6 +207,7 @@
 {"md":"> - ```\n>   foo\n\nTyped.\n","blocks":[{"protected":"> - ```\n>   foo"},{"text":"Typed.","level":null,"links":[]}]},
 {"md":"[a [b]{.underline}](https://e.org)\n\n[b]: /x\n","blocks":[{"text":"a b","level":null,"links":[{"href":"https://e.org","text":"a b"}]},{"protected":"[b]: /x"}]},
 {"md":"[[b]{.underline} a](https://e.org) [b]{.smallcaps}\n\n[b]: /x\n","blocks":[{"text":"b a b","level":null,"links":[{"href":"https://e.org","text":"b a"}]},{"protected":"[b]: /x"}]},
+{"md":"a `    ` b ` c `\n","blocks":[{"protected":"a `    ` b ` c `"}]},
 {"md":"[a]{.underline}(https://e.org)\n","blocks":[{"text":"a(https://e.org)","level":null,"links":[]}]},
 {"md":"\\![a]{.underline} b\n","blocks":[{"protected":"\\![a]{.underline} b"}]},
 {"md":"[a [b [c]{.smallcaps}]{.underline}](https://e.org)\n","blocks":[{"text":"a b c","level":null,"links":[{"href":"https://e.org","text":"a b c"}]}]},

@@ -199,6 +199,8 @@ export const READER_BODIES: string[] = [
   // A definition named like the underlined words: other readers see a link there, and so none around it.
   '[a [b]{.underline}](https://e.org)\n\n[b]: /x\n',
   '[[b]{.underline} a](https://e.org) [b]{.smallcaps}\n\n[b]: /x\n',
+  // A no-break space is no padding.
+  'a `  \u00a0 ` b `\u00a0c\u00a0`\n',
   // Brackets after a span are text.
   '[a]{.underline}(https://e.org)\n',
   '\\![a]{.underline} b\n',

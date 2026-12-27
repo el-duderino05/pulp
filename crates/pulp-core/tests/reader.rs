@@ -324,13 +324,15 @@ fn autolinks_are_read_as_written() {
 #[test]
 fn code_spans_point_at_the_code() {
     type Runs = &'static [(&'static str, Range<usize>)];
-    let cases: [(&str, Runs); 8] = [
+    let cases: [(&str, Runs); 9] = [
         ("`a`", &[("a", 1..2)]),
         ("`` ` ``", &[("`", 3..4)]),
         ("`` ` ` ``", &[("` `", 3..6)]),
         ("x `` ` `` y", &[("x ", 0..2), ("`", 5..6), (" y", 9..11)]),
         ("`  a `", &[(" a", 2..4)]),
         ("`  `", &[("  ", 1..3)]),
+        // A no-break space is code, so the plain ones around it are taken off.
+        ("`  \u{a0} `", &[(" \u{a0}", 2..5)]),
         ("`a\n</PRE>`", &[("a", 1..2), (" ", 2..3), ("</PRE>", 3..9)]),
         (
             "> `a\n> </PRE>`",

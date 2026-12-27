@@ -371,7 +371,10 @@ impl Reader<'_> {
         let mut at = range.start + ticks;
         let inside = written.get(ticks..written.len() - ticks).unwrap_or("");
         let is_space = |c: char| c == ' ' || c == '\n';
-        if inside.starts_with(is_space) && inside.ends_with(is_space) && !inside.trim().is_empty() {
+        if inside.starts_with(is_space)
+            && inside.ends_with(is_space)
+            && !inside.chars().all(is_space)
+        {
             at += 1;
         }
         let block = self.inline(&range);

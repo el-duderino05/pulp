@@ -19,6 +19,9 @@ struct Rigged {
     /// Which of the coming item writes fail, counted from 0.
     fail_item_writes: RefCell<Range<usize>>,
     item_writes: Cell<usize>,
+    /// The last item written, whether it stayed or not.
+    last_item: RefCell<Vec<u8>>,
+    fail_trash_entry: Cell<bool>,
     /// How many more renames succeed.
     renames_left: Cell<usize>,
 }
@@ -32,6 +35,8 @@ impl Rigged {
             fail_manifest: Cell::new(false),
             fail_item_writes: RefCell::new(0..0),
             item_writes: Cell::new(0),
+            last_item: RefCell::default(),
+            fail_trash_entry: Cell::new(false),
             renames_left: Cell::new(usize::MAX),
         }
     }
@@ -59,7 +64,11 @@ impl Storage for Rigged {
         if self.fail_manifest.get() && p.as_str() == MANIFEST_FILE {
             return Err(injected(p));
         }
+        if self.fail_trash_entry.get() && p.file_name() == "entry.json" {
+            return Err(injected(p));
+        }
         if p.as_str().ends_with(".md") {
+            *self.last_item.borrow_mut() = data.to_vec();
             let n = self.item_writes.get();
             self.item_writes.set(n + 1);
             if self.fail_item_writes.borrow().contains(&n) {
@@ -249,8 +258,17 @@ fn a_failed_change_leaves_the_index_as_it_was() {
     p.save_body(&id, "text\n").unwrap();
     let before = p.content(&id).cloned();
     assert!(before.is_some());
+    let entries = p.entries();
     p.storage().fail_manifest.set(true);
     assert!(p.create_note(&ms, "B").is_err());
+    // All of it: the note is in no tree, so only its own id can show that it was left behind.
+    let written = String::from_utf8(p.storage().last_item.borrow().clone()).unwrap();
+    let note = written.lines().find_map(|l| l.strip_prefix("id: "));
+    let note = Id::parse(note.unwrap()).unwrap();
+    assert_ne!(note, id);
+    assert_eq!(p.content(&note), None);
+    assert_eq!(p.entries(), entries);
+    assert_eq!(p.content(&id).cloned(), before);
     assert!(p.trash_item(&id).is_err());
     assert_eq!(p.content(&id).cloned(), before);
     p.storage().fail_manifest.set(false);
@@ -265,6 +283,27 @@ fn a_file_stuck_in_the_trash_is_not_in_the_index() {
         let part = p.create_folder(Some(&ms), "Part").unwrap();
         let id = p.create_document(&part, "A", DocKind::Prose).unwrap();
         p.storage().fail_manifest.set(true);
+        p.storage().renames_left.set(1);
+        let r = if whole_folder {
+            p.trash_folder(&part)
+        } else {
+            p.trash_item(&id)
+        };
+        assert!(r.is_err());
+        let (fresh, _) = Project::open(FsStorage::new(d.path())).unwrap();
+        assert_eq!(fresh.content(&id), None);
+        assert_eq!(p.content(&id), None);
+    }
+}
+
+/// The trash cannot take the files in, and then they cannot be put back.
+#[test]
+fn a_file_left_half_way_to_the_trash_is_not_in_the_index() {
+    for whole_folder in [false, true] {
+        let (d, mut p, ms) = setup();
+        let part = p.create_folder(Some(&ms), "Part").unwrap();
+        let id = p.create_document(&part, "A", DocKind::Prose).unwrap();
+        p.storage().fail_trash_entry.set(true);
         p.storage().renames_left.set(1);
         let r = if whole_folder {
             p.trash_folder(&part)
