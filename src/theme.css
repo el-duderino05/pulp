@@ -557,6 +557,7 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .qsw mark { background: none; color: inherit; font-weight: 700; text-decoration: underline var(--teal); text-underline-offset: 3px; }
 /* A command and the item it acts on: all of the title shows, so two that begin alike are told apart; the rest keeps to the first line. */
 .qsw .qs-wraps { align-items: baseline; padding-block: 8px; }
+@media (pointer: coarse) { .qsw .qs-wraps { padding-block: 12px; } }
 .qsw .qs-wraps > svg { align-self: flex-start; margin-top: 1px; }
 .qsw .qs-on { flex: 1; display: flex; align-items: baseline; gap: 0.3em; white-space: pre; }
 .qsw .qs-row { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
