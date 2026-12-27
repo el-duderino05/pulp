@@ -3461,4 +3461,145 @@ describe('Write, narrow windows and phones', () => {
     await frames();
     expect(document.activeElement).toBe(text());
   });
+
+  const renamed = (calls: { cmd: string; args: any }[]) => sent(calls, 'rename_node').map((c) => c.args.title);
+  const boxFor = (title: string) => screen.queryByRole('textbox', { name: t('project.renameLabel', { title }) }) as HTMLInputElement | null;
+  const chooseSlowly = async (over: Record<string, (args: any) => unknown> = {}) => {
+    const slow = held('d2');
+    const calls = mock({ read_document: slow.read_document, links_to: () => [], search_project: () => [], ...over });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    act(() => item('Scene').focus());
+    await chooseBySwitcher(user);
+    return { slow, calls, user };
+  };
+
+  it('a rename box opened on the row an item was chosen from keeps what is typed when the item arrives', async () => {
+    const { slow, calls, user } = await chooseSlowly();
+    act(() => item('Scene').focus());
+    await user.keyboard('{F2}');
+    await user.keyboard('Harb');
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(boxFor('Scene'));
+    await user.keyboard('our{Enter}');
+    await waitFor(() => expect(renamed(calls)).toEqual(['Harbour']));
+    expect(chapter()).toBe('Body of d2');
+  });
+
+  it.each([['another row', 'Scene'], ['the item that is loading', 'Chapter 2']])('a name entered for %s while an item loads is saved once it has', async (_, row) => {
+    const { slow, calls, user } = await chooseSlowly();
+    act(() => item(row).focus());
+    await user.keyboard('{F2}');
+    await user.keyboard('Harbour{Enter}');
+    expect(renamed(calls)).toEqual([]);
+    await slow.release();
+    await shown(row === 'Scene' ? 'Title d2' : 'Harbour');
+    await waitFor(() => expect(renamed(calls)).toEqual(['Harbour']));
+  });
+
+  it('closing while a name waits for a loading item saves it first', async () => {
+    const { slow, calls, user } = await chooseSlowly();
+    act(() => item('Scene').focus());
+    await user.keyboard('{F2}');
+    await user.keyboard('Harbour{Enter}');
+    const closed = win.handler!({ preventDefault: () => {} } as CloseEvent);
+    await frames();
+    expect(win.destroy).not.toHaveBeenCalled();
+    await slow.release();
+    await act(() => closed);
+    expect(renamed(calls)).toEqual(['Harbour']);
+    expect(win.destroy).toHaveBeenCalled();
+  });
+
+  it('a rename that finishes on the open item does not take the focus from search', async () => {
+    const renames = heldRenames();
+    mock({ rename_node: renames.rename_node, search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.type(titleField(), 'x');
+    await act(() => runCommand('switcher.open'));
+    await user.type(screen.getByRole('combobox'), 'Chapter 1');
+    await user.keyboard('{Enter}');
+    await act(() => runCommand('search.open'));
+    await user.keyboard('sto');
+    await act(async () => renames.jobs[0].ok());
+    await frames();
+    await user.keyboard('rm');
+    expect(searchBox().value).toBe('storm');
+    expect(chapter()).toBe('Body of d1');
+  });
+
+  const renameScene = async (user: ReturnType<typeof userEvent.setup>) => {
+    act(() => item('Scene').focus());
+    await user.keyboard('{F2}');
+    await user.keyboard('Harbour{Enter}');
+    await frames();
+    expect(document.activeElement).toBe(item('Scene'));
+  };
+
+  it.each(['the project path popover', 'the floating panel'])('the row gets the focus back after a rename with %s open', async (what) => {
+    const panel = what === 'the floating panel';
+    if (panel) widths(TIGHT_Q);
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    if (panel) await openers.panel();
+    else await user.click(screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await renameScene(user);
+  });
+
+  it('a late item still gets the cursor with the project path popover open', async () => {
+    const slow = held('d2');
+    mock({ read_document: slow.read_document });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await chooseBySwitcher(user);
+    act(() => screen.getByRole('button', { name: t('project.whereLabel', { name: 'The Harbour' }) }).click());
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(document.querySelector('.ProseMirror'));
+  });
+
+  it('search opened from a title the page does not show gives the focus to the text', async () => {
+    // jsdom lays nothing out: stands in for the CSS that hides the title in Write.
+    Element.prototype.checkVisibility = function (this: Element) { return !this.closest('.project-write .project-scroll h1'); };
+    try {
+      mock({ search_project: () => [] });
+      const user = userEvent.setup();
+      render(<Project opened={opened()} onBack={vi.fn()} />);
+      await shown();
+      await act(() => runCommand('editor.toggleMode'));
+      act(() => titleField().focus()); // only jsdom lets it: it has nothing laid out to refuse with
+      await act(() => runCommand('search.open'));
+      await user.keyboard('{Escape}');
+      await frames();
+      expect(document.activeElement).toBe(document.querySelector('.ProseMirror'));
+    } finally {
+      delete (Element.prototype as Partial<Element>).checkVisibility;
+    }
+  });
+
+  it('a new document made slowly does not take what is being typed in the title', async () => {
+    let made!: (id: string) => void;
+    mock({ create_document: () => new Promise((done) => { made = done; }) });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.click(screen.getByRole('button', { name: t('project.newDocument') }));
+    await user.click(titleField());
+    await user.keyboard('sto');
+    await act(async () => made('d3'));
+    await frames();
+    await user.keyboard('rm');
+    expect(titleField().value).toContain('storm');
+  });
 });

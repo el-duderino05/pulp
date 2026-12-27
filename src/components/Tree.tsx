@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-import { mayTake, onScreen } from '../app/focus';
+import { noDialog } from '../app/commands';
+import { onScreen } from '../app/focus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
@@ -84,7 +85,8 @@ export default function Tree(p: {
   useEffect(() => {
     if (wasRenaming.current && !renamingId) {
       const row = el(wasRenaming.current);
-      if (onScreen(row) && mayTake(row)) row.focus(); // not when the box was left for something else
+      // Enter or Escape answer on the row, whatever is open; not when the box was left for something else.
+      if (onScreen(row) && !onScreen(document.activeElement) && noDialog()) row.focus();
     }
     wasRenaming.current = renamingId;
   });
