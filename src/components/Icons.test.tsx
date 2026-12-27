@@ -11,7 +11,7 @@ describe('Icons', () => {
   it('exports every icon the screens use', () => {
     expect(all.map(([name]) => name).sort()).toEqual([
       'ArrowDownIcon', 'ArrowSquareOutIcon', 'ArrowUpIcon', 'BoldIcon', 'BooksIcon', 'CameraIcon', 'CaretDownIcon', 'ClockIcon', 'CloudIcon', 'CubeIcon', 'DocumentIcon', 'FolderIcon', 'GlobeIcon', 'GripIcon', 'HeadingIcon', 'InfoIcon', 'ItalicIcon',
-      'LinkBreakIcon', 'ListIcon', 'LockIcon', 'MapPinIcon', 'NoteIcon', 'OrderedListIcon', 'PencilIcon', 'PlusIcon', 'SidebarIcon', 'StrikeIcon', 'TaskListIcon', 'TrashIcon',
+      'LinkBreakIcon', 'ListIcon', 'LockIcon', 'MapPinIcon', 'NoteIcon', 'OrderedListIcon', 'PencilIcon', 'PlusIcon', 'SearchIcon', 'SidebarIcon', 'StrikeIcon', 'TaskListIcon', 'TrashIcon',
       'UnderlineIcon', 'UserIcon', 'WarningIcon', 'XIcon',
     ]);
   });

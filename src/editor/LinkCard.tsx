@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor } from '@tiptap/core';
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react';
-import { ArrowSquareOutIcon, GlobeIcon, LinkBreakIcon, SidebarIcon, WarningIcon } from '../components/Icons';
+import { ArrowSquareOutIcon, GlobeIcon, LinkBreakIcon, PencilIcon, SidebarIcon, WarningIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
 import { t } from '../i18n/en';
 import { itemIdOf } from '../markdown';
 import { placeBy } from './FormatBar';
+import { openBox } from './linkPicker';
 import { cardOf, closeCard, follow, unlink, type LinkHost } from './links';
 
 /** What a link points to, and everything the writer can do with it. links.ts decides when it is open. */
@@ -85,6 +86,9 @@ export default function LinkCard({ editor, host }: { editor: Editor; host: LinkH
             {id === null ? <><ArrowSquareOutIcon />{t('link.openWeb')}</> : <><SidebarIcon />{t('link.showBeside')}</>}
           </button>
         )}
+        <button type="button" className="btn" onClick={() => { closeCard(view); openBox(view, card); }}>
+          <PencilIcon />{t('link.change')}
+        </button>
         <button type="button" className="btn" onClick={() => { unlink(view, card); view.focus(); }}>
           <LinkBreakIcon />{t('link.unlink')}
         </button>

@@ -7,6 +7,7 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizeDoc, serializeBody } from '../markdown';
 import { expectDesignRules } from '../test/designRules';
+import { noLinks } from '../test/noLinks';
 import Editor, { type EditorHandle } from './Editor';
 import { linkAt, type LinkChoice } from './links';
 
@@ -22,7 +23,7 @@ async function mount(body: string) {
   const saves: string[] = [];
   mockIPC((cmd) => { saves.push(cmd); return null; });
   const items = new Map([[TOMAS, tomas]]);
-  const links = { find: (id: string) => items.get(id) ?? null, show: vi.fn(), openWeb: vi.fn() };
+  const links = { ...noLinks, find: (id: string) => items.get(id) ?? null, show: vi.fn(), openWeb: vi.fn() };
   const handle = createRef<EditorHandle>();
   const edited = vi.fn();
   let editor!: TiptapEditor;
@@ -73,7 +74,7 @@ describe('the link card', () => {
     expect(m.editor.state.selection.from).toBe(3);
     expect(within(card()!).getByText('Tomás Reis')).toBeTruthy();
     expect(within(card()!).getByText('Character · in Characters')).toBeTruthy();
-    expect(buttons()).toEqual(['Show beside', 'Unlink']);
+    expect(buttons()).toEqual(['Show beside', 'Change', 'Unlink']);
     expectDesignRules(m.container);
     act(() => m.editor.view.dispatch(m.editor.state.tr.insertText('x')));
     expect(card()).toBeNull();
@@ -136,7 +137,7 @@ describe('the link card', () => {
     m.click(3);
     expect(within(card()!).getByText('Web page').querySelector('svg')!.getAttribute('fill')).toBe('var(--muted)');
     expect(within(card()!).getByText(WEB)).toBeTruthy();
-    expect(buttons()).toEqual(['Open in browser', 'Unlink']);
+    expect(buttons()).toEqual(['Open in browser', 'Change', 'Unlink']);
     expectDesignRules(m.container);
     fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
     expect(m.links.openWeb).toHaveBeenCalledWith(WEB);
@@ -164,6 +165,8 @@ describe('the link card', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show beside' }));
     const about = document.getElementById(card()!.getAttribute('aria-describedby')!)!;
     expect(about.textContent).toBe('Tomás ReisCharacter · in Characters');
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Change' }));
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Unlink' }));
     expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape' })).toBe(false);
@@ -290,7 +293,7 @@ describe('broken and web links in the text', () => {
     expect(m.links.show).not.toHaveBeenCalled();
     expect(within(card()!).getByText('This link leads nowhere')).toBeTruthy();
     expect(within(card()!).getByText(WHY)).toBeTruthy();
-    expect(buttons()).toEqual(['Unlink']);
+    expect(buttons()).toEqual(['Change', 'Unlink']);
     expectDesignRules(m.container);
 
     const before = m.text();
@@ -298,7 +301,7 @@ describe('broken and web links in the text', () => {
     act(() => m.handle().linksChanged());
     expect(broken()).toHaveLength(0);
     expect(icons()).toHaveLength(0);
-    expect(buttons()).toEqual(['Show beside', 'Unlink']);
+    expect(buttons()).toEqual(['Show beside', 'Change', 'Unlink']);
     expect(m.text()).toBe(before);
     expect(m.edited).not.toHaveBeenCalled();
     expect(m.handle().dirty()).toBe(false);

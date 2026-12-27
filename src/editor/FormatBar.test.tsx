@@ -5,6 +5,7 @@ import type { Editor as TiptapEditor } from '@tiptap/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ItemType } from '../app/core';
 import { expectDesignRules } from '../test/designRules';
+import { noLinks } from '../test/noLinks';
 import Editor from './Editor';
 import { place } from './FormatBar';
 
@@ -14,7 +15,7 @@ async function mount(itemType: ItemType | undefined, body = 'Buy rope') {
   mockIPC(() => null);
   let editor!: TiptapEditor;
   const { container } = render(
-    <Editor project="p1" id="d1" links={{ find: () => null, show: () => {}, openWeb: () => {} }} doc={{ title: 'T', body, itemType }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { editor = e; }} />,
+    <Editor project="p1" id="d1" links={noLinks} doc={{ title: 'T', body, itemType }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { editor = e; }} />,
   );
   await waitFor(() => expect(editor).toBeDefined());
   return { editor, container };
@@ -113,7 +114,7 @@ describe('the floating formatting bar', () => {
     mockIPC(() => null);
     let editor!: TiptapEditor;
     const view = (itemType: ItemType | undefined) => (
-      <Editor project="p1" id="d1" links={{ find: () => null, show: () => {}, openWeb: () => {} }} doc={{ title: 'T', body: 'Buy rope', itemType }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { editor = e; }} />
+      <Editor project="p1" id="d1" links={noLinks} doc={{ title: 'T', body: 'Buy rope', itemType }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { editor = e; }} />
     );
     const { rerender } = render(view('profile'));
     await waitFor(() => expect(editor).toBeDefined());

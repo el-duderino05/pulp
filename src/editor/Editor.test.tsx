@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import Project from '../screens/Project';
 import type { OpenedProject, TreeNode } from '../app/core';
 import { normalizeDoc, serializeBody } from '../markdown';
+import { noLinks } from '../test/noLinks';
 import Editor, { type EditorHandle } from './Editor';
 import { pruneEmptySections } from './sections';
 
@@ -39,7 +40,7 @@ const sent = (calls: Call[], cmd: string) => calls.filter((c) => c.cmd === cmd);
 function mountEditor(body = 'Hello') {
   const calls = mock();
   let ed!: TiptapEditor;
-  render(<Editor project="p1" id="d1" links={{ find: () => null, show: () => {}, openWeb: () => {} }} doc={{ title: 'Chapter 1', body }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { ed = e; }} />);
+  render(<Editor project="p1" id="d1" links={noLinks} doc={{ title: 'Chapter 1', body }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { ed = e; }} />);
   return { calls, ed: () => ed };
 }
 
@@ -212,7 +213,7 @@ function mountProfile(body: string, itemType: 'profile' | 'note' = 'profile') {
   let ed!: TiptapEditor;
   const handle = { current: null as EditorHandle | null };
   const doc = { title: 'Lisbon', body, itemType, profileKind: 'place' as const, facts: { names: { other: [] }, fields: [{ label: 'Location', value: '' }], editable: true } };
-  const view = render(<Editor ref={handle} project="p1" id="d1" links={{ find: () => null, show: () => {}, openWeb: () => {} }} doc={doc} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { ed = e; }} />);
+  const view = render(<Editor ref={handle} project="p1" id="d1" links={noLinks} doc={doc} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} onReady={(e) => { ed = e; }} />);
   const text = () => serializeBody(pruneEmptySections(normalizeDoc(ed.getJSON() as any)));
   return { calls, ed: () => ed, handle, text, ...view };
 }
@@ -372,7 +373,7 @@ it('lock makes the title, the details and the body read-only at once, not at the
   mock();
   const handle = createRef<EditorHandle>();
   const facts = { names: { first: 'Ana', surname: null, full: null, other: [] }, fields: [{ label: 'Age', value: '' }], editable: true };
-  render(<Editor ref={handle} project="p1" id="d1" links={{ find: () => null, show: () => {}, openWeb: () => {} }} doc={{ title: 'Ana', body: 'Hello', itemType: 'profile', profileKind: 'character', facts }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} />);
+  render(<Editor ref={handle} project="p1" id="d1" links={noLinks} doc={{ title: 'Ana', body: 'Hello', itemType: 'profile', profileKind: 'character', facts }} onState={() => {}} onEdited={() => {}} onWords={() => {}} onRename={async () => {}} />);
   const taking = () => [
     ...['Title', 'First name', 'Other names', 'Age'].map((name) => !(screen.getByRole('textbox', { name }) as HTMLInputElement).readOnly),
     document.querySelector('.ProseMirror')!.getAttribute('contenteditable') === 'true',

@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MPL-2.0
+import type { Editor } from '@tiptap/core';
+import { useEffect, useId, useLayoutEffect, useReducer, useRef } from 'react';
+import { fuzzyMatch } from '../app/fuzzy';
+import { GlobeIcon, SearchIcon } from '../components/Icons';
+import { itemLook } from '../components/itemLook';
+import { t } from '../i18n/en';
+import { placeBy } from './FormatBar';
+import { choose, closePicker, pickerKey, pickerKeys, pickerRows, setQuery, type Row } from './linkPicker';
+import type { LinkHost } from './links';
+
+const NEW_LABEL = { character: 'picker.newCharacter', place: 'picker.newPlace', item: 'picker.newItem', note: 'picker.newNote' } as const;
+
+/** The title, with the letters that match the query marked. */
+function Title({ text, query }: { text: string; query: string }) {
+  let at = 0;
+  const parts = (fuzzyMatch(query, text)?.marks ?? []).flatMap(([from, to]) => {
+    const before = text.slice(at, from);
+    at = to;
+    return [before, <b key={from}>{text.slice(from, to)}</b>];
+  });
+  return <span className="picker-title">{parts}{text.slice(at)}</span>;
+}
+
+function look(row: Row, name: string) {
+  if (row.kind === 'web') return { Icon: GlobeIcon, title: <Title text={t('picker.web')} query="" />, folder: '' };
+  if (row.kind === 'item') {
+    const { title, folder, itemType, profileKind } = row.item;
+    return { Icon: itemLook(itemType, profileKind).Icon, title: <Title text={title || t('project.untitled')} query={name} />, folder };
+  }
+  const { Icon } = row.make === 'note' ? itemLook('note') : itemLook('profile', row.make);
+  return { Icon, title: <Title text={t(NEW_LABEL[row.make], { name })} query="" />, folder: '' };
+}
+
+/** The list of things to link to. linkPicker.ts decides when it is open and what the keys do. */
+export default function LinkPicker({ editor, host }: { editor: Editor; host: LinkHost }) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const { view } = editor;
+  const picker = pickerKey.getState(editor.state);
+  const mode = picker?.mode;
+  const rows = picker ? pickerRows(picker, host) : [];
+  const shown = mode === 'box' || rows.length > 0;
+  const active = Math.min(picker?.active ?? 0, rows.length - 1);
+  const activeId = rows.length ? `${listId}-${active}` : undefined;
+
+  useEffect(() => {
+    // As in LinkCard. The text after `[[` is part of the list; the box is on its own.
+    const leave = (to: EventTarget | null) => {
+      const inText = pickerKey.getState(editor.state)?.mode === 'brackets' && to instanceof Node && editor.view.dom.contains(to);
+      if (to instanceof Node && !inText && !box.current?.contains(to)) closePicker(editor.view);
+    };
+    const down = (e: MouseEvent) => leave(e.target);
+    const moved = (e: FocusEvent) => leave(e.relatedTarget);
+    editor.on('transaction', redraw);
+    window.addEventListener('resize', redraw);
+    window.addEventListener('scroll', redraw, true);
+    document.addEventListener('mousedown', down);
+    document.addEventListener('focusout', moved);
+    return () => {
+      editor.off('transaction', redraw);
+      window.removeEventListener('resize', redraw);
+      window.removeEventListener('scroll', redraw, true);
+      document.removeEventListener('mousedown', down);
+      document.removeEventListener('focusout', moved);
+    };
+  }, [editor]);
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (mode) void host.load(); }, [mode]); // names and recent items as they are now
+  useLayoutEffect(() => { if (picker) placeBy(box.current, view, picker.from, picker.to, true); });
+  useEffect(() => { if (mode === 'box') input.current?.focus({ preventScroll: true }); }, [mode]);
+  // After `[[` the focus stays in the text, so the text says which row is chosen.
+  useLayoutEffect(() => {
+    if (mode !== 'brackets' || !activeId) return;
+    const { dom } = view;
+    dom.setAttribute('aria-controls', listId);
+    dom.setAttribute('aria-activedescendant', activeId);
+    return () => { dom.removeAttribute('aria-controls'); dom.removeAttribute('aria-activedescendant'); };
+  }, [view, mode, listId, activeId]);
+
+  if (!picker || !shown) return null;
+  const name = picker.query.trim();
+  const making = rows[0]?.kind === 'new';
+  const none = t('picker.none', { name });
+
+  return (
+    <div ref={box} className="picker" onMouseDown={(e) => { if (e.target !== input.current) e.preventDefault(); }}>
+      {mode === 'box' && (
+        <div className="picker-field">
+          <SearchIcon />
+          <input
+            ref={input} type="text" role="combobox" aria-label={t('picker.label')} aria-autocomplete="list" aria-expanded={rows.length > 0}
+            aria-controls={listId} aria-activedescendant={activeId} autoComplete="off" spellCheck={false} value={picker.query}
+            onChange={(e) => setQuery(view, e.target.value)}
+            onKeyDown={(e) => { if (pickerKeys(view, host, e.nativeEvent)) e.preventDefault(); }} // the screen's own Escape must not also act
+          />
+        </div>
+      )}
+      <p role="status" className={making ? 'picker-none' : 'sr-only'}>
+        {making ? none : rows.length === 1 ? t('list.one') : t('list.count', { n: rows.length })}
+      </p>
+      <div role="listbox" id={listId} aria-label={t('picker.label')}>
+        {rows.map((row, i) => {
+          const { Icon, title, folder } = look(row, name);
+          return (
+            <div key={i} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="picker-option" onClick={() => choose(view, host, row)}>
+              <Icon />{title}{folder && <span className="picker-folder">{folder}</span>}
+            </div>
+          );
+        })}
+      </div>
+      {!making && rows.length > 0 && <p className="picker-keys">{t('picker.keys').split(' · ').map((key) => <span key={key}>{key}</span>)}</p>}
+    </div>
+  );
+}

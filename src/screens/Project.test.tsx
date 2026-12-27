@@ -2190,3 +2190,100 @@ it('Ctrl+K opens the card of the link at the cursor, and only while an item is o
   render(<Project opened={opened({ tree: linkTree(), firstDocument: null })} onBack={vi.fn()} />);
   expect(listCommands().find((c) => c.id === 'editor.link')!.enabled!()).toBe(false);
 });
+
+// Making a link from the list.
+const NEW_ID = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
+const pickTree = (): TreeNode[] => [
+  { id: 'f1', title: 'Manuscript', kind: 'folder', role: 'manuscript', children: [doc('d1', 'Chapter 1')] },
+  { id: 'f2', title: 'Characters', kind: 'folder', role: 'characters', children: [{ ...doc(TOMAS, 'Tomás Reis'), itemType: 'profile', profileKind: 'character' }] },
+  { id: 'f3', title: 'Notes', kind: 'folder', role: 'notes', children: [] },
+];
+const typeBrackets = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+  await user.click(bodyBox());
+  await user.keyboard(`[[[[${text}`); // user-event reads `[[` as one bracket
+};
+
+it('an item made from the list goes to its usual folder and does not open', async () => {
+  let made = false;
+  const tree = () => pickTree().map((f) => (made && f.id === 'f2' ? { ...f, children: [...f.children, { ...doc(NEW_ID, 'Rui'), itemType: 'profile' as const, profileKind: 'character' }] } : f));
+  const calls = mock({ create_profile: () => { made = true; return NEW_ID; }, project_entries: () => [], project_view: () => ({ panelOpen: false, recent: [] }) }, tree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: pickTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Body of d1');
+  await user.click(item('Notes'));
+  await typeBrackets(user, 'Rui');
+  expect(bodyBox().textContent).toContain('[[Rui');
+  await user.click(await screen.findByRole('option', { name: 'New character “Rui”' }));
+  await waitFor(() => expect(bodyBox().querySelector('a')?.textContent).toBe('Rui'));
+  expect(sent(calls, 'create_profile').map((c) => c.args)).toEqual([{ project: 'p1', folder: 'f2', title: 'Rui', profileKind: 'character' }]);
+  expect(item('Rui')).toBeTruthy();
+  expect(document.querySelector('.link-broken')).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
+  expect(item('Notes').getAttribute('aria-selected')).toBe('true');
+  expect(bodyBox().textContent).toBe('RuiBody of d1');
+  expect(bodyBox().contains(document.activeElement)).toBe(true);
+  expect(sent(calls, 'note_opened').map((c) => c.args.id)).toEqual(['d1']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('an item that could not be made shows the error banner and leaves the text as typed', async () => {
+  const calls = mock({ create_note: () => { throw { code: 'DiskFull', detail: '' }; }, project_entries: () => [], project_view: () => ({ panelOpen: false, recent: [] }) }, pickTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: pickTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Body of d1');
+  await typeBrackets(user, 'Rui');
+  await user.click(await screen.findByRole('option', { name: 'New note “Rui”' }));
+  await screen.findByRole('alert');
+  expect(sent(calls, 'create_note')[0].args.folder).toBe('f3');
+  expect(bodyBox().textContent).toBe('[[RuiBody of d1');
+  expect(screen.queryByRole('listbox')).toBeNull();
+});
+
+it('the link goes in when the item was made but the tree could not be read again', async () => {
+  let made = false;
+  mock({
+    create_note: () => { made = true; return NEW_ID; }, project_entries: () => [], project_view: () => ({ panelOpen: false, recent: [] }),
+    project_tree: () => { if (made) throw { code: 'Io', detail: '' }; return pickTree(); },
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: pickTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Body of d1');
+  await typeBrackets(user, 'Rui');
+  await user.click(await screen.findByRole('option', { name: 'New note “Rui”' }));
+  await waitFor(() => expect(bodyBox().querySelector('a')?.textContent).toBe('Rui'));
+  expect(screen.getByRole('alert')).toBeTruthy();
+});
+
+it('the list starts with the items opened last, without the open one or any that are gone, and finds other names', async () => {
+  const calls = mock({
+    read_document: readLinked,
+    note_opened: () => { throw { code: 'Io', detail: '' }; }, // only the order depends on it
+    project_entries: () => [{ id: TOMAS, names: ['Tozé'], headings: [] }],
+    project_view: () => ({ panelOpen: false, recent: ['d1', 'gone', TOMAS] }),
+  }, linkTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Tomás');
+  expect(sent(calls, 'note_opened').map((c) => c.args)).toEqual([{ project: 'p1', id: 'd1' }]);
+  await typeBrackets(user, '');
+  expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual(['Tomás ReisCharacters']);
+  await user.keyboard('toze');
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Tomás ReisCharacters']);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('Ctrl+K in the text opens the box; from the title it does not', async () => {
+  mock({ project_entries: () => [], project_view: () => ({ panelOpen: false, recent: [] }) }, pickTree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: pickTree() })} onBack={vi.fn()} />);
+  await screen.findByText('Body of d1');
+  const ctrlK = () => act(() => { handleShortcut(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })); });
+  await user.click(screen.getByRole('textbox', { name: 'Title' }));
+  ctrlK();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  await user.click(bodyBox());
+  ctrlK();
+  expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Link to' }));
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(bodyBox());
+});

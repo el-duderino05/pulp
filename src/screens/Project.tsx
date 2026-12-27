@@ -4,7 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, projectTree, readDocument,
+  closeProject, createDocument, createFolder, createNote, createProfile, listProjectTrash, listSnapshots, moveDocument, noteOpened, projectTree, readDocument,
   renameNode, reorderNode, restoreSnapshot, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type SnapshotRow, type TreeNode,
 } from '../app/core';
@@ -47,6 +47,9 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
   return null;
 }
 
+const makeItem = (project: string, folder: string, title: string, kind: NewKind) =>
+  kind === 'note' ? createNote(project, folder, title) : createProfile(project, folder, title, kind);
+
 const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
 const NARROW = '(max-width: 720px)';
@@ -67,11 +70,11 @@ function useNarrow() {
 export default function Project({ opened, onBack }: { opened: OpenedProject; onBack: () => void }) {
   const pid = opened.id;
   const [tree, setTree] = useState(opened.tree);
-  const { find: findItem } = useEntries(pid, tree);
-  useEffect(() => { editorRef.current?.linksChanged(); }, [tree]);
   const [selectedId, setSelectedId] = useState<string | null>(opened.firstDocument);
   const [doc, setDoc] = useState<DocumentView | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const { find: findItem, choices, load: loadEntries } = useEntries(pid, tree, openId);
+  useEffect(() => { editorRef.current?.linksChanged(); }, [tree]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [trashCount, setTrashCount] = useState(0);
@@ -282,6 +285,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setDoc(next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
+    noteOpened(pid, id).catch(() => {}); // only the order of suggestions depends on it
     live.current.openId = id; // a rename that ends before the next render must not retitle this item
   }, [pid, closeSnapshot]);
 
@@ -324,7 +328,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       const folder = targetFolder(nodes, find(nodes, sel)?.node.kind === 'folder' ? sel : shown ?? sel, kind);
       if (!folder || !(await leaveDocument())) return; // first, so nothing is made that could not then be opened
       const title = t(`untitled.${kind}`);
-      const id = kind === 'note' ? await createNote(pid, folder, title) : await createProfile(pid, folder, title, kind);
+      const id = await makeItem(pid, folder, title, kind);
       await refresh();
       setSelectedId(id);
       setDrawer(false);
@@ -535,6 +539,19 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       // The scheme in lower case: the opener's list of allowed addresses minds the case.
       const href = cleanHref(address)?.replace(/^\w+/, (scheme) => scheme.toLowerCase());
       if (href) openUrl(href).catch((e) => setError(friendlyMessage(e)));
+    },
+    choices,
+    load: () => loadEntries().catch((e) => setError(friendlyMessage(e))), // titles still work
+    // Unlike createItem, it leaves the open item alone: the writer is in the middle of a sentence.
+    create: async (kind, title) => {
+      let id: string | null = null;
+      await act(async () => {
+        const folder = targetFolder(live.current.tree, live.current.openId, kind);
+        if (!folder) return;
+        id = await makeItem(pid, folder, title, kind); // made, even if the refresh below fails
+        await refresh();
+      });
+      return id;
     },
   };
   const onRename = (id: string, title: string | null) => {

@@ -15,6 +15,8 @@ import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
 import FormatBar from './FormatBar';
 import LinkCard from './LinkCard';
+import LinkPicker from './LinkPicker.tsx'; // with its extension: linkPicker.ts has the same name where case doesn't count
+import { LinkPickerKeys, openBox, stopLinking } from './linkPicker';
 import { closeCard, linksChanged, openCard, PulpLinks, type LinkHost } from './links';
 import ProfileFacts, { type FactsHandle } from './ProfileFacts';
 import { nextTitle } from './profileTitle';
@@ -86,6 +88,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     extensions: [
       ...pulpExtensions(() => itemType.current),
       PulpLinks(() => host.current),
+      LinkPickerKeys(() => host.current),
       ...(profile ? [ProfileSections.configure({ onSectionMenu: (i, rect) => openMenu.current(i, rect) })] : []),
     ],
     content: parseBody(doc.body),
@@ -141,7 +144,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     lock: (on) => {
       flushSync(() => { setHeld(on); setMenu(null); }); // now: nothing may take typing until the next redraw
     },
-    link: () => { if (editor) openCard(editor.view); },
+    // Only from the text: elsewhere its cursor is not what the writer means.
+    link: () => { if (editor?.view.hasFocus() && !openCard(editor.view)) openBox(editor.view); },
     linksChanged: () => { if (editor) linksChanged(editor.view); },
     locked: () => held, // not `closing`: what is on screen is still the newest text
   }), [editor, held]);
@@ -150,7 +154,9 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   useLayoutEffect(() => {
     if (!editor || editor.isEditable !== locked) return;
     editor.setEditable(!locked);
-    if (locked) closeCard(editor.view); // or it would come back, and take the focus, when the lock ends
+    if (!locked) return;
+    closeCard(editor.view); // or it would come back, and take the focus, when the lock ends
+    stopLinking(editor.view);
   }, [editor, locked]);
 
   const toBody = () => {
@@ -233,6 +239,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
       )}
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
       {editor && !locked && <LinkCard editor={editor} host={links} />}
+      {editor && !locked && <LinkPicker editor={editor} host={links} />}
       {removal && !locked && createPortal(
         <UndoNotice key={removal.n} message={removal.message} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
         sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet

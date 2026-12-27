@@ -8,12 +8,16 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { ItemType } from '../app/core';
 import { t } from '../i18n/en';
 import { cleanHref, itemIdOf } from '../markdown';
+import type { NewKind } from '../screens/newItems';
 
 export type LinkChoice = { id: string; title: string; folder: string; itemType?: ItemType; profileKind?: string };
 export type LinkHost = {
   find(id: string): LinkChoice | null; // null means the link is broken
   show(id: string): void;
   openWeb(href: string): void;
+  choices(query: string): LinkChoice[]; // best first; without a query, the items opened last
+  load(): Promise<void>; // reads again what `choices` looks through
+  create(kind: NewKind, title: string): Promise<string | null>; // the new item's ID; null when it was not made
 };
 type Link = { from: number; to: number; href: string };
 
