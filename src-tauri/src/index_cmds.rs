@@ -125,7 +125,7 @@ mod tests {
     use crate::library_cmds::create_project_with;
     use crate::project_cmds::save_document_with;
     use crate::state::test_state;
-    use pulp_core::search::{Hit, HitKind, ItemHits, Place};
+    use pulp_core::search::{Heading, Hit, HitKind, ItemHits, Place};
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
@@ -281,6 +281,18 @@ mod tests {
                 r#"{"kind":"body","text":"a word","marks":[[2,6]],"place":{"block":0,"nth":1,"start":2,"end":6}},"#,
                 r#"{"kind":"detail","text":"Age: 34","marks":[],"place":null}],"blocks":["a word"]}"#
             )
+        );
+        let entry = Entry {
+            id: id(1),
+            names: vec!["Ana".into()],
+            headings: vec![Heading {
+                text: "One".into(),
+                nth: 2,
+            }],
+        };
+        assert_eq!(
+            serde_json::to_string(&entry).unwrap(),
+            r#"{"id":"01ARZ3NDEKTSV4RRFFQ69G5F01","names":["Ana"],"headings":[{"text":"One","nth":2}]}"#
         );
         let view = ProjectView {
             panel_open: true,
