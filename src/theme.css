@@ -485,6 +485,39 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .preview-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 @media (pointer: coarse) { .ref-hit { min-height: 44px; } }
 
+/* Search, in the tree's place. Over the page from the left in Write and in a narrow window. */
+.project-nav[hidden], .project-drawer[hidden], .drawer-scrim[hidden], .search-side[hidden] { display: none; }
+.project-search { margin-left: auto; flex: none; color: var(--muted); }
+.search-side { flex: none; width: 320px; min-width: 0; }
+.search-over { position: fixed; inset: 0 auto 0 0; z-index: 20; max-width: 100%; box-shadow: var(--shadow-raised); animation: drawer-in var(--slow) var(--ease); }
+@media (max-width: 480px) { .search-over { width: 100%; } }
+.search-pane { height: 100%; box-sizing: border-box; padding: 14px; overflow-y: auto; font-size: 14px; line-height: 1.45; }
+.search-box { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--muted); border-radius: 3px; background: var(--sheet); }
+.search-box:focus-within { border-color: var(--teal); outline: 2px solid var(--teal); outline-offset: 1px; }
+.search-box svg { flex: none; }
+.search-box input { flex: 1; min-width: 0; border: none; outline: none; background: none; color: var(--ink); font: inherit; }
+.search-filters { display: flex; margin: 10px 0; border: 1px solid var(--hairline); border-radius: 3px; overflow: hidden; }
+.search-filters button { flex: 1 1 auto; min-height: 36px; padding: 0 6px; border: none; background: none; color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.search-filters button[aria-pressed="true"] { background: var(--teal-tint); color: var(--teal); font-weight: 700; }
+.search-filters button:focus-visible { outline-offset: -2px; }
+.search-count { margin: 0 0 4px; font-size: 13px; }
+.search-none { padding: 28px 8px; overflow-wrap: anywhere; }
+.hits { list-style: none; margin: 0; padding: 0; }
+.hit { padding: 6px 8px; border-radius: 3px; }
+.hit + .hit { border-top: 1px solid var(--hairline); }
+.hit.on { background: var(--teal-tint); box-shadow: inset 2px 0 0 var(--teal); }
+.hit button { display: block; width: 100%; min-height: 36px; box-sizing: border-box; border: none; border-radius: 3px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.hit button:hover { background: var(--teal-tint); }
+.hit .hit-title { display: flex; align-items: center; gap: 8px; padding: 0; font: inherit; }
+.hit-title svg { flex: none; }
+.hit-title b { min-width: 0; overflow-wrap: anywhere; }
+.hit-folder { margin-left: auto; max-width: 40%; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.hit.on .hit-folder, .hit-title:hover .hit-folder { color: var(--ink); } /* muted on the tint is under 4.5:1 in Dark */
+.hit .hit-text { padding: 4px 0 4px 26px; font: 15px/1.45 var(--font-doc); overflow-wrap: anywhere; }
+.hit .hit-more { padding: 0 0 0 26px; font: 13px var(--font-ui); color: var(--teal); }
+.hit mark { background: none; color: inherit; font-weight: 700; text-decoration: underline var(--teal); text-underline-offset: 3px; }
+@media (pointer: coarse) { .search-box, .search-filters button, .hit button { min-height: 44px; } }
+
 /* A profile's sections. The "…" and "Empty" are decorations in the text. */
 .editor-wrap { position: relative; }
 .profile-body .editor-body h2 { margin: 28px 0 8px; font: 600 22px/1.25 var(--font-doc); padding-right: 40px; overflow-wrap: anywhere; }

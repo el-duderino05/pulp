@@ -631,7 +631,7 @@ it('switch with a failing save keeps the editor', async () => {
   await user.click(item('Chapter 2'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
   expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(bodyBox().textContent).toContain('x');
+  expect(document.querySelector('.editor-body')!.textContent).toContain('x');
   expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
@@ -2527,4 +2527,121 @@ it('a choice made while another item loads is dropped, and does not take the hig
   expect(highlighted()).toEqual(['d2']);
   await user.click(item('Manuscript')); // a folder is only highlighted, as ever
   expect(highlighted()).toEqual(['f1']);
+});
+
+const found = () => [{ id: 'd2', titleMarks: [], hitCount: 1, blocks: ['Body of d2'], hits: [{ kind: 'body', text: 'Body of d2', marks: [[0, 4]], place: { block: 0, nth: 0, start: 0, end: 4 } }] }];
+const searchBox = () => screen.getByRole('textbox', { name: t('search.label') }) as HTMLInputElement;
+const glass = () => screen.getByRole('button', { name: t('search.label') });
+const nav = () => document.querySelector<HTMLElement>('.project-nav')!;
+const searchFor = async (user: ReturnType<typeof userEvent.setup>, words: string) => {
+  await user.type(searchBox(), `${words}{Enter}`);
+  return screen.findByRole('button', { name: 'Body of d2' });
+};
+
+it('search takes the tree’s place and gives it back, folded folders and focus as they were', async () => {
+  mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(item('Part Two'));
+  await user.keyboard('{ArrowLeft}');
+  const folded = nav().querySelectorAll('[role="treeitem"]').length;
+  await user.click(glass());
+  expect(document.activeElement).toBe(searchBox());
+  expect(nav().hidden).toBe(true);
+  await user.click(screen.getByRole('button', { name: t('search.close') }));
+  expect(nav().hidden).toBe(false);
+  expect(nav().querySelectorAll('[role="treeitem"]')).toHaveLength(folded);
+  expect(document.activeElement).toBe(glass());
+});
+
+it('Ctrl+Shift+F opens search, selects the words when open, and Escape returns to the text', async () => {
+  const calls = mock();
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const body = bodyBox();
+  act(() => body.focus());
+  await act(() => runCommand('search.open'));
+  await user.type(searchBox(), 'ferry');
+  await act(() => runCommand('search.open'));
+  expect([searchBox().selectionStart, searchBox().selectionEnd]).toEqual([0, 5]);
+  await user.keyboard('{F2}{Delete}');
+  expect(sent(calls, 'trash_node')).toHaveLength(0);
+  expect(screen.queryByRole('textbox', { name: /Chapter 1/ })).toBeNull();
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('textbox', { name: t('search.label') })).toBeNull();
+  expect(document.activeElement).toBe(body);
+});
+
+it('choosing a result opens the item and the list stays', async () => {
+  const calls = mock({ search_project: found });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(glass());
+  await user.click(await searchFor(user, 'body'));
+  expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(searchBox().value).toBe('body');
+  expect(sent(calls, 'search_project')).toHaveLength(1);
+});
+
+it('a failed save shows its banner and the focus stays in the search box', async () => {
+  const calls = mock({ search_project: found, save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.type(bodyBox(), 'x');
+  await user.click(glass());
+  await searchFor(user, 'body');
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(document.querySelector('.editor-body')!.textContent).toContain('x');
+  expect(sent(calls, 'search_project')).toHaveLength(1);
+  expect(document.activeElement).toBe(searchBox());
+});
+
+it('a choice made while another item loads is ignored whole', async () => {
+  let release: (v: unknown) => void = () => {};
+  const calls = mock({
+    search_project: found,
+    read_document: (args: any) => (args.id === 'd3' ? new Promise((done) => { release = done; }) : { title: `Title ${args.id}`, body: `Body of ${args.id}` }),
+  });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(item('Scene'));
+  await user.click(glass());
+  await user.click(await searchFor(user, 'body'));
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toHaveLength(0);
+  expect(nav().querySelector('[aria-selected="true"]')!.textContent).toContain('Scene');
+  await act(async () => release({ title: 'Title d3', body: 'Body of d3' }));
+});
+
+it('narrow: search from the drawer closes back to it, one Escape at a time; a choice puts both away', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} }));
+  try {
+    mock({ search_project: found });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await user.click(screen.getByRole('button', { name: t('project.showTree') }));
+    const drawer = screen.getByRole('dialog', { name: t('project.nav') });
+    await user.click(within(drawer).getByRole('button', { name: t('search.label') }));
+    expect(drawer.hidden).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: t('search.label') })).toBeNull();
+    expect(drawer.hidden).toBe(false);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: t('project.nav') })).toBeNull();
+
+    const bar = screen.getByRole('toolbar', { name: t('editor.toolbar') });
+    await user.click(within(bar).getByRole('button', { name: t('search.label') }));
+    await user.click(await searchFor(user, 'body'));
+    expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: t('search.label') })).toBeNull(); // hidden, not gone
+    await act(() => runCommand('search.open'));
+    expect(searchBox().value).toBe('body');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -71,6 +71,7 @@ function pairs(t: Tokens, textMin: number, pigMin: number) {
   add("--ochre", ["--sheet", "--desk"], 3);
   // Text-input outline: non-text contrast, WCAG 1.4.11.
   add("--muted", ["--sheet", "--desk", "--panel"], 3);
+  // Marked words in search results and links-here are ink with a teal underline, on the panel or the tint: both above.
   for (const p of PIGMENTS) add(p, ["--panel"], pigMin);
   return out.map(([fg, bg, label, min]) => ({ label, min, fg: t[fg], bg: t[bg] }));
 }
@@ -100,6 +101,13 @@ describe("colour contrast", () => {
 });
 
 describe("theme.css hygiene", () => {
+  it("marks words in results with pairs that are checked above, and nothing muted on the tint", () => {
+    for (const rule of [".ref-hit mark", ".hit mark"]) {
+      expect(block(css, rule)).toContain("color: inherit");
+      expect(block(css, rule)).toContain("var(--teal)");
+    }
+    expect(css).toContain(".hit.on .hit-folder, .hit-title:hover .hit-folder { color: var(--ink); }");
+  });
   it("no longer mentions the old token names", () => {
     for (const n of ["ground", "card", "border", "input-border", "accent", "accent-tint", "danger", "notice-bg", "notice-text", "badge-bg", "badge-text"]) {
       expect(css, `--${n}`).not.toMatch(new RegExp(`--${n}(?![\\w-])`));

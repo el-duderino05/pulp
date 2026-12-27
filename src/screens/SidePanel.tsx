@@ -23,7 +23,7 @@ type Props = {
 };
 
 /** `text` with the words in `marks` marked. */
-function marked(text: string, marks: [number, number][]): ReactNode[] {
+export function marked(text: string, marks: [number, number][]): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   for (const [from, to] of marks) {

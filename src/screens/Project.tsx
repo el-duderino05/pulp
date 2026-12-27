@@ -22,13 +22,14 @@ import { watchMedia } from '../app/theme';
 import { t } from '../i18n/en';
 import { cleanHref } from '../markdown';
 import ContextMenu from '../components/ContextMenu';
-import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, MenuIcon, PlusIcon, SidebarIcon, TrashIcon } from '../components/Icons';
+import { CameraIcon, CaretDownIcon, ClockIcon, CloudIcon, MenuIcon, PlusIcon, SearchIcon, SidebarIcon, TrashIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
 import MoveDialog, { foldersOf } from '../components/MoveDialog';
 import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
+import SearchPane from './SearchPane';
 import SidePanel from './SidePanel';
 import { useEntries } from './useEntries';
 
@@ -131,6 +132,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
   const [quitting, setQuitting] = useState(false);
+  // Search stands in the tree's place. In Write or a narrow window it lies over the page instead, and can be out of
+  // sight (`searchUp` false) with its list kept.
+  const [searching, setSearching] = useState(false);
+  const [searchUp, setSearchUp] = useState(false);
+  const overlay = narrow || mode === 'write';
+  const searchShown = searching && (!overlay || searchUp);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const searchCame = useRef<HTMLElement | null>(null); // had the focus before search took it
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId, floats });
   live.current = { tree, selectedId, openId, floats };
@@ -179,10 +188,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   useEffect(() => {
     if (!drawer) return;
     // Layered: the popover, a dialog or a rename gets its Escape first; the drawer closes last.
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing && !renamingId) closeDrawer(); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !searchShown && !where && !moving && !naming && !listing && !renamingId) { e.preventDefault(); closeDrawer(); } };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
-  }, [drawer, where, moving, naming, listing, renamingId]);
+  }, [drawer, searchShown, where, moving, naming, listing, renamingId]);
 
   useEffect(() => { panelWanted.current = panelShown; }, [panelShown]);
   useEffect(() => { setFloating(false); }, [mode, tight]);
@@ -193,6 +202,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   const setPanel = async (show: boolean) => {
     if (show && !panelWanted.current) cameFrom.current = document.activeElement as HTMLElement | null;
+    if (show && narrow) setSearchUp(false); // one thing over the page at a time
     panelWanted.current = show;
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
     if (show) await editorRef.current?.flush();
@@ -212,6 +222,37 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   };
   const togglePanel = useRef(() => {});
   togglePanel.current = () => { setDrawer(false); void setPanel(!panelWanted.current); };
+  const openSearch = useRef(() => {});
+  openSearch.current = () => {
+    if (!searchRef.current?.contains(document.activeElement) && !searchShown) searchCame.current = document.activeElement as HTMLElement | null;
+    if (narrow && panelWanted.current) void setPanel(false);
+    flushSync(() => { setSearching(true); setSearchUp(true); });
+    const box = searchRef.current?.querySelector('input');
+    box?.focus();
+    box?.select();
+  };
+  const closeSearch = () => {
+    const a = document.activeElement;
+    const had = a === document.body || !!searchRef.current?.contains(a);
+    flushSync(() => setSearching(false));
+    if (!had) return;
+    const back = searchCame.current;
+    if (back?.isConnected && back !== document.body && !back.closest('[hidden]')) back.focus({ preventScroll: true });
+    else editorRef.current?.focus();
+  };
+  useEffect(() => { setSearchUp(false); }, [mode, narrow]);
+  // Over the page, Escape reaches search from anywhere. Docked, only from inside it (the pane sees to that).
+  useEffect(() => {
+    if (!searchShown || !overlay) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || floating || where || moving || naming || listing || renamingId || kindMenu) return;
+      e.preventDefault();
+      closeSearch();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchShown, overlay, floating, where, moving, naming, listing, renamingId, kindMenu]);
   // A link, in the text or in the preview, shows its item here.
   const showItem = async (id: string) => {
     const from = live.current.openId;
@@ -223,7 +264,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const closePreview = useCallback(() => { setPreview(null); void editorRef.current?.flush(); }, []);
   useEffect(() => {
     if (!floating) return;
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing) void setPanel(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && !where && !moving && !naming && !listing && !searchRef.current?.contains(document.activeElement)) { e.preventDefault(); void setPanel(false); } };
     document.addEventListener('keydown', key);
     return () => document.removeEventListener('keydown', key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,7 +464,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
         run: () => {
-          refocus.current = !!document.activeElement?.closest('.editor-body, .side-panel'); // never steal focus; the panel may go
+          refocus.current = !!document.activeElement?.closest('.editor-body, .side-panel, .search-side'); // never steal focus; panel or search may go
           editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
@@ -432,6 +473,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', enabled: () => !!live.current.openId,
         run: () => togglePanel.current(),
       }),
+      registerCommand({ id: 'search.open', label: 'search.label', shortcut: 'Ctrl+Shift+F', run: () => openSearch.current() }),
       registerCommand({
         id: 'editor.link', label: 'command.link', shortcut: 'Ctrl+K', enabled: () => !!live.current.openId,
         run: () => editorRef.current?.link(),
@@ -489,6 +531,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           editorRef.current?.lock(true); // until the redraw removes it
           titleFocus.current = null;
           setDoc(null);
+          setSearching(false);
           setView('trash');
         }),
       }),
@@ -610,6 +653,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     }
     run(`project.${action}`);
   };
+  // An item chosen beside the page, at a place in it. False when it cannot be taken up now.
+  const openAt = (id: string, place?: Place | null) => {
+    if (busyRef.current) return false; // as in onAction
+    setSelectedId(id);
+    void act(() => open(id, 'text', place));
+    return true;
+  };
+  const beforeSearch = async () => {
+    await renaming.current;
+    await editorRef.current?.flush();
+  };
   const links: LinkHost = {
     find: findItem,
     show: (id) => void showItem(id),
@@ -668,7 +722,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const write = mode === 'write';
   const status = t(STATUS[saveState]);
   const navEl = (
-      <nav aria-label={narrow ? undefined : t('project.nav')} className="project-nav panel">
+      <nav aria-label={narrow ? undefined : t('project.nav')} className="project-nav panel" hidden={searchShown}>
         <div className="project-head">
           <button type="button" className="back" onClick={() => run('nav.library')}>{t('project.back')}</button>
           <div className="project-title">
@@ -677,6 +731,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
               aria-label={t('project.whereLabel', { name: opened.name })} onClick={() => setWhere((w) => !w)}
             >{opened.name}</button>
             {opened.sync && <span role="img" className="sync-icon" aria-label={t('project.inSync', { sync: opened.sync })}><CloudIcon /></span>}
+            <button type="button" className="btn-icon project-search" aria-label={t('search.label')} title={t('search.label')} onClick={() => run('search.open')}><SearchIcon /></button>
           </div>
           {where && (
             <div ref={popRef} role="dialog" aria-label={t('project.whereLabel', { name: opened.name })} className="menu path-pop">
@@ -718,9 +773,23 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   );
   return (
     <div className={write ? 'project project-write' : 'project'}>
+      {searching && (<>
+        {narrow && searchShown && <div className="drawer-scrim" onClick={closeSearch} />}
+        <div
+          ref={searchRef} hidden={!searchShown} className={overlay ? 'search-side search-over' : 'search-side'}
+          {...(overlay ? { role: 'dialog', 'aria-modal': false, 'aria-label': t('search.label') } : {})}
+        >
+          <SearchPane
+            project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
+            onOpen={(id, place) => {
+              if (openAt(id, place) && narrow) { setSearchUp(false); setDrawer(false); }
+            }}
+          />
+        </div>
+      </>)}
       {!write && (!narrow || drawer) && (narrow ? (<>
-        <div className="drawer-scrim" onClick={closeDrawer} />
-        <div ref={drawerRef} tabIndex={-1} role="dialog" aria-modal="false" aria-label={t('project.nav')} className="project-drawer">{navEl}</div>
+        <div className="drawer-scrim" hidden={searchShown} onClick={closeDrawer} />
+        <div ref={drawerRef} hidden={searchShown} tabIndex={-1} role="dialog" aria-modal="false" aria-label={t('project.nav')} className="project-drawer">{navEl}</div>
       </>) : navEl)}
       <main className="project-main desk">
         <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
@@ -746,6 +815,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
             <span className="slim-end">
               <button type="button" className="btn-icon" aria-label={t('snapshot.save')} title={t('snapshot.save')} disabled={!openId} onClick={() => run('snapshot.save')}><CameraIcon /></button>
               <button type="button" className="btn-icon" aria-label={t('snapshot.list')} title={t('snapshot.list')} disabled={!openId} onClick={() => run('snapshot.list')}><ClockIcon /></button>
+              {narrow && <button type="button" className="btn-icon" aria-label={t('search.label')} title={t('search.label')} onClick={() => run('search.open')}><SearchIcon /></button>}
               <button type="button" ref={panelBtn} className="btn-icon" aria-label={t('panel.name')} title={t('panel.name')} aria-expanded={panelShown && !!openId} disabled={!openId} onClick={() => run('panel.toggle')}><SidebarIcon /></button>
             </span>
           )}
@@ -796,10 +866,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           <SidePanel
             project={pid} itemId={openId} itemType={doc?.itemType} preview={preview} version={version} find={findItem}
             onOpen={(id, place) => {
-              if (busyRef.current) return; // as in onAction
-              if (floats) void setPanel(false);
-              setSelectedId(id);
-              void act(() => open(id, 'text', place));
+              if (openAt(id, place) && floats) void setPanel(false);
             }}
             onPreview={(id) => void showItem(id)} onBack={closePreview} onClose={() => void setPanel(false)} openWeb={links.openWeb}
           />
