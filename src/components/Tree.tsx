@@ -27,6 +27,7 @@ export default function Tree(p: {
   renamingId?: string | null;
   onRename?: (id: string, title: string | null) => void;
   readOnly?: boolean; // no menu, rename, trash or open; navigation and expand/collapse stay
+  hidden?: boolean; // out of sight: no menu stays open there, to take an Escape
 }) {
   const { nodes, selectedId, onSelect, onAction, renamingId = null, onRename, readOnly = false } = p;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -40,6 +41,7 @@ export default function Tree(p: {
       if (!n.delete(id)) n.add(id);
       return n;
     });
+  useEffect(() => { if (p.hidden) setMenuId(null); }, [p.hidden]);
   const closeMenu = useCallback(() => {
     setMenuId(null);
     if (menuId) el(menuId)?.focus();

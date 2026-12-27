@@ -157,8 +157,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [switcher, setSwitcher] = useState<{ from: HTMLElement | null; commands: Command[]; row: string | null } | null>(null);
   useEffect(() => { setSwitcher(null); }, [view]); // or it would be back after the Trash view
   // Commands read the latest state through this, so they can be registered once per view.
-  const live = useRef({ tree, selectedId, openId, floats });
-  live.current = { tree, selectedId, openId, floats };
+  const live = useRef({ tree, selectedId, openId, floats, mode, tight, panelShown });
+  live.current = { tree, selectedId, openId, floats, mode, tight, panelShown };
 
   // One action at a time; a failure shows a friendly message and leaves the tree as it was.
   const act = useCallback(async (fn: () => Promise<void>) => {
@@ -219,9 +219,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     layers.current++;
     if (show && live.current.floats) { setSearchUp(false); setDrawer(false); } // one thing over the page at a time
     panelWanted.current = show;
+    const { mode: askedIn, tight: askedTight } = live.current;
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
     if (show) await editorRef.current?.flush();
     if (panelWanted.current !== show) return; // changed their mind meanwhile
+    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight)) { // another layout: not asked for here
+      panelWanted.current = live.current.panelShown;
+      return;
+    }
     if (!show) {
       if (panelRef.current?.contains(document.activeElement)) {
         const from = live.current.floats && usable(cameFrom.current) ? cameFrom.current : panelBtn.current;
@@ -242,7 +247,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     layers.current++;
     if (floats && panelWanted.current) void setPanel(false); // one thing over the page at a time
     if (!searchRef.current?.contains(document.activeElement)) searchCame.current = document.activeElement as HTMLElement | null;
-    flushSync(() => { setSearching(true); setSearchUp(true); setSearchAway(false); });
+    flushSync(() => { setSearching(true); setSearchUp(overlay); setSearchAway(false); });
     const box = searchRef.current?.querySelector('input');
     box?.focus();
     box?.select();
@@ -808,7 +813,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newFolder')}><PlusIcon />{t('project.newFolder')}</button>
         </div>
         <div className="project-tree">
-          <Tree nodes={tree} selectedId={selectedId} onSelect={select} onAction={onAction} renamingId={renamingId} onRename={onRename} />
+          <Tree nodes={tree} selectedId={selectedId} onSelect={select} onAction={onAction} renamingId={renamingId} onRename={onRename} hidden={navHidden} />
         </div>
         <div className="project-trash">
           <button type="button" className="trash-link" onClick={() => run('project.showTrash')}>

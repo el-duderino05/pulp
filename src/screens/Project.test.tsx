@@ -2988,4 +2988,54 @@ describe('Write, narrow windows and phones', () => {
     await user.keyboard('{Escape}');
     expect(sidePanel()).toBeNull();
   });
+
+  it('docked search put away by a narrowing window takes no focus from the text', async () => {
+    const resize = widths();
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    const body = bodyBox();
+    await act(() => runCommand('search.open'));
+    act(() => body.focus());
+    await resize(NARROW_Q, TIGHT_Q);
+    expect(searchLayer()).toBeNull();
+    expect(document.activeElement).toBe(body);
+  });
+
+  it.each([
+    ['floating, then docked while the text saved', true],
+    ['docked, then floating while the text saved', false],
+  ])('a panel asked for %s does not appear', async (_, startsNarrow) => {
+    const resize = widths(...(startsNarrow ? [NARROW_Q, TIGHT_Q] : []));
+    let saved!: () => void;
+    const gate = new Promise<void>((done) => { saved = done; });
+    const calls = mock({ ...noPanel, save_document: async () => { await gate; return null; } });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.type(bodyBox(), '!');
+    await act(() => runCommand('panel.toggle'));
+    await resize(...(startsNarrow ? [] : [NARROW_Q, TIGHT_Q]));
+    await act(async () => saved());
+    await act(async () => {});
+    expect(sidePanel()).toBeNull();
+    expect(screen.queryByRole('complementary', { name: t('panel.name') })).toBeNull();
+    expect(sent(calls, 'set_panel_open')).toEqual([]);
+  });
+
+  it('a tree menu goes when the tree goes out of sight, and takes no Escape with it', async () => {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    item('Chapter 2').focus();
+    await user.keyboard('{Shift>}{F10}{/Shift}');
+    expect(screen.getByRole('menu')).toBeTruthy();
+    await act(() => runCommand('editor.toggleMode'));
+    await act(() => runCommand('search.open'));
+    await user.keyboard('{Escape}');
+    expect(searchLayer()).toBeNull();
+    await act(() => runCommand('editor.toggleMode'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
 });
