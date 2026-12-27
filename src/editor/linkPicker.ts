@@ -4,6 +4,7 @@ import { closeHistory, isHistoryTransaction } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { AllSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
+import { endsAccent } from '../app/platform';
 import { t } from '../i18n/en';
 import { cleanHref, itemIdOf } from '../markdown';
 import type { NewKind } from '../screens/newItems';
@@ -164,7 +165,7 @@ function arrived(view: EditorView, id: number, item: string | null, name: string
 /** ↑ ↓ Enter Escape, from the text after `[[` or from the box. True when the list used the key. */
 export function pickerKeys(view: EditorView, host: LinkHost, event: KeyboardEvent): boolean {
   const picker = pickerKey.getState(view.state);
-  if (!picker || event.isComposing || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return false;
+  if (!picker || endsAccent(event) || event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return false;
   const { rows, active } = pickerRows(picker, host);
   if (!rows.length && picker.mode === 'brackets') return false; // nothing on screen
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

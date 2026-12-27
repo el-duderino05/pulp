@@ -403,10 +403,10 @@ describe('the Ctrl+K box', () => {
     expect(scrolled.mock.calls[0]).toEqual([true]); // the next is only the focus leaving the text
   });
 
-  it('Enter while an accent is being composed chooses nothing', async () => {
+  it.each([['Enter', { isComposing: true }], ['Enter', { keyCode: 229 }], ['Escape', { keyCode: 229 }]])('%s while an accent is being composed chooses nothing and closes nothing: %o', async (key, how) => {
     const m = await mount('He saw ', { recent: [ANA] });
     m.box();
-    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field(), { key, ...how });
     expect(screen.getByRole('combobox')).toBeTruthy();
     expect(m.editor.state.doc.textContent).toBe('He saw ');
   });

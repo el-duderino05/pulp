@@ -4431,4 +4431,74 @@ describe('Write, narrow windows and phones', () => {
     await act(() => runCommand('snapshot.save'));
     expect(nameBox().value).toBe('');
   });
+
+  it.each(['editor.toggleMode', 'panel.toggle'])('%s does nothing behind a dialog', async (id) => {
+    const calls = mock({ links_to: () => [], project_view: () => ({ panelOpen: true, recent: [] }) });
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await screen.findByRole('complementary', { name: t('panel.name') });
+    await act(() => runCommand('snapshot.save'));
+    await act(() => runCommand(id));
+    expect(screen.getByRole('tree')).toBeTruthy();
+    expect(sent(calls, 'set_panel_open')).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: t('snapshot.nameLabel') }));
+  });
+
+  it('the name of a snapshot that failed is kept for its own item only', async () => {
+    mock({ take_snapshot: () => Promise.reject({ code: 'Locked', detail: '' }) });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    const box = () => screen.getByRole('textbox', { name: t('snapshot.nameLabel') }) as HTMLInputElement;
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await act(() => runCommand('snapshot.save'));
+    await user.keyboard('Before{Enter}');
+    await screen.findByRole('alert');
+    await user.click(item('Chapter 2'));
+    await user.click(item('Chapter 2'));
+    await screen.findByRole('heading', { name: 'Title d2' });
+    await act(() => runCommand('snapshot.save'));
+    expect(box().value).toBe('');
+  });
+
+  it('Ctrl+E from the title goes on to the text, as Write hides the title', async () => {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    act(() => screen.getByRole('textbox', { name: 'Title' }).focus());
+    ctrlE();
+    await frames();
+    expect(document.activeElement).toBe(bodyBox());
+  });
+
+  it.each([['Revise', false], ['Write', true]])('Escape in the Move dialog gives the focus back, in %s', async (_, write) => {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    item('Chapter 1').focus();
+    if (write) ctrlE();
+    await act(() => runCommand('project.moveToFolder'));
+    await user.keyboard('{Escape}');
+    await frames();
+    expect(screen.queryByRole('dialog', { name: t('move.title') })).toBeNull();
+    expect(document.activeElement).toBe(write ? bodyBox() : item('Chapter 1'));
+  });
+
+  it('a link whose panel could not come up leaves nothing behind in the panel', async () => {
+    let done: (() => void) | undefined;
+    mock({ ...noPanel, read_document: readLinked, links_to: () => [], save_document: () => new Promise((ok) => { done = () => ok(null); }) }, linkTree);
+    const user = userEvent.setup();
+    render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+    await screen.findByText('Tomás');
+    await user.type(bodyBox(), '!');
+    await act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+    await act(() => runCommand('switcher.open'));
+    await act(async () => { done!(); });
+    await user.keyboard('{Escape}');
+    await frames();
+    await act(() => runCommand('panel.toggle'));
+    await frames();
+    expect(screen.getByRole('complementary', { name: t('panel.name') })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('panel.open') })).toBeNull();
+  });
 });

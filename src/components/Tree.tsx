@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { noDialog } from '../app/commands';
 import { onScreen } from '../app/focus';
+import { endsAccent } from '../app/platform';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
@@ -223,6 +224,7 @@ function RenameInput({ title, onDone }: { title: string; onDone: (v: string | nu
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (endsAccent(e.nativeEvent)) return;
         if (e.key === 'Enter') finish(e.currentTarget.value);
         if (e.key === 'Escape') finish(null);
       }}

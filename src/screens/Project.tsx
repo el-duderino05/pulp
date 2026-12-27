@@ -282,6 +282,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     // Another layout, a dialog or the switcher up by now, or (floating, it takes the focus) something in use: not asked for here.
     if (show && (live.current.mode !== askedIn.mode || live.current.tight !== askedIn.tight || !(live.current.floats ? mayOpen(panelFrom.current) : noDialog()))) {
       panelWanted.current = live.current.panelShown;
+      setPreview(null); // what it was to show, or the next opening would
       return;
     }
     if (!show) setPreview(null); // the Drawer hands the focus back
@@ -583,15 +584,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const offs = [
       registerCommand({ id: 'switcher.open', label: 'switcher.label', shortcut: 'Ctrl+O', enabled: noDialog, run: () => openSwitcher.current() }),
       registerCommand({
-        id: 'editor.toggleMode', label: 'command.toggleMode', shortcut: 'Ctrl+E',
+        id: 'editor.toggleMode', label: 'command.toggleMode', shortcut: 'Ctrl+E', enabled: noDialog,
         run: () => {
-          refocus.current = document.activeElement?.closest('.editor-body, .side-panel, .search-side') ? document.activeElement : null; // never steal focus; panel or search may go
+          refocus.current = document.activeElement?.closest('.title-field, .editor-body, .side-panel, .search-side') ? document.activeElement : null; // never steal focus; panel or search may go
           editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
       }),
       registerCommand({
-        id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', code: 'Backslash', enabled: () => !!live.current.openId,
+        id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', code: 'Backslash', enabled: () => !!live.current.openId && noDialog(),
         run: () => togglePanel.current(),
       }),
       registerCommand({ id: 'search.open', label: 'search.label', shortcut: 'Ctrl+Shift+F', enabled: noDialog, run: () => openSearch.current() }),
@@ -765,17 +766,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     if (mayTake(was)) editorRef.current?.focus();
   }, [mode]);
 
-  const untaken = useRef(''); // the name of a snapshot that failed, for the next try
+  const untaken = useRef({ id: '', name: '' }); // the name of a snapshot that failed, for the next try on that item
   const saveNamed = (name: string) => {
     setNaming(false);
-    untaken.current = name;
+    untaken.current = { id: live.current.openId ?? '', name };
     void act(async () => {
       const id = live.current.openId;
       if (!id) return;
       const fail = (reason: string) => setError(t('snapshot.notTaken', { name, reason }));
       if (!(await leaveDocument())) { fail(t('snapshot.textFirst')); return; }
       try { await takeSnapshot(pid, id, { kind: 'named', name }); } catch (e) { fail(friendlyMessage(e)); return; }
-      untaken.current = '';
+      untaken.current.name = '';
       clockRef.current?.snapshotTaken();
       setInfo(t('snapshot.saved'));
     });
@@ -870,6 +871,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     const shown = editorRef.current;
     if (id === live.current.openId && shown && !shown.locked()) shown.renameTitle(title);
     else renameItem(id, title).catch(() => {}); // its banner is showing
+  };
+  const cancelMove = () => {
+    const row = document.querySelector<HTMLElement>(`[role="treeitem"][data-id="${moving}"]`);
+    flushSync(() => setMoving(null));
+    handBack(null, row);
   };
   const moveTo = (folderId: string) => {
     const id = moving;
@@ -1064,10 +1070,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           onPick={switchTo} onCommand={switchCommand} onClose={closeSwitcher}
         />
       )}
-      {naming && <NameSnapshotDialog initial={untaken.current} onSave={saveNamed} onCancel={() => { untaken.current = ''; setNaming(false); }} />}
+      {naming && <NameSnapshotDialog initial={untaken.current.id === openId ? untaken.current.name : ''} onSave={saveNamed} onCancel={() => { untaken.current.name = ''; setNaming(false); }} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}
       {moving && current && (
-        <MoveDialog folders={foldersOf(tree)} currentId={current.parent?.id ?? null} onPick={moveTo} onCancel={() => setMoving(null)} />
+        <MoveDialog folders={foldersOf(tree)} currentId={current.parent?.id ?? null} onPick={moveTo} onCancel={cancelMove} />
       )}
     </div>
   );

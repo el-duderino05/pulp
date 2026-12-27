@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { saveProfileFacts, type ProfileFacts as Facts, type ProfileField, type ProfileNames } from '../app/core';
+import { endsAccent } from '../app/platform';
 import { GripIcon, PlusIcon, XIcon } from '../components/Icons';
 import { t } from '../i18n/en';
 import { Autosaver, type SaveState } from './autosave';
@@ -172,7 +173,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
   };
 
   const rowKey = (e: KeyboardEvent<HTMLDivElement>, row: Row, index: number) => {
-    if (e.nativeEvent.isComposing || locked) return;
+    if (endsAccent(e.nativeEvent) || locked) return;
     const part = (e.target as HTMLElement).dataset.part ?? 'label';
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
@@ -239,7 +240,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
                 onChange={(e) => typeDraft(e.target.value)}
                 onBlur={commitDraft}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
+                  if (endsAccent(e.nativeEvent)) return;
                   if (e.key === 'Enter') { e.preventDefault(); commitDraft(); }
                   else if (e.key === 'Backspace' && !draft) { e.preventDefault(); names((n) => ({ other: n.other.slice(0, -1) })); }
                 }}
