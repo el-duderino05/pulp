@@ -79,7 +79,7 @@ To use words you have already written, select them and press **Ctrl+K**, then ch
 
 ### Linking to a web page
 
-Press **Ctrl+K**, type or paste the address and press Enter. With words selected, they become the link. With nothing selected, the address itself goes in. Email links that start with *mailto:* work too.
+Press **Ctrl+K**, type or paste the address and press Enter. With words selected, they become the link. With nothing selected, the address itself goes in. The address must start with *https://*, *http://* or *www.* For an email address, type *mailto:* first, as in *mailto:ana@example.com*.
 
 You can also drag a link from your browser onto the text. When you paste from a web page, its web links and email links come along. Links to anything else, such as a file on your computer, become plain words.
 
@@ -89,7 +89,7 @@ A web link has a small icon after it.
 
 Click a link to see where it leads and what you can do with it:
 
-- **Show beside** opens the item in the side panel, next to your text. For a web page, the button is **Open in browser**.
+- **Show beside** opens the item in the side panel, next to your text. In a very narrow window the button is just **Show**. For a web page, the button is **Open in browser**.
 - **Change** lets you choose somewhere else for it to lead.
 - **Unlink** removes the link and keeps the words.
 
@@ -117,8 +117,8 @@ Click the magnifying glass beside the project's name, or press **Ctrl+Shift+F**.
 - Put quotation marks around words to find them exactly in that order: *"last ferry"*.
 - **All**, **Documents**, **Profiles** and **Notes** narrow the results.
 - Click a title to open the item, or a sentence to go to it. From the keyboard, use **↑** and **↓** to move through the results and Enter to open one.
-- **Show more** appears under an item with more matches than fit.
-- If you have changed a sentence since the search, choosing it only opens the item. Change the words in the search box to search again.
+- **Show 3 more** appears under an item with more matches than fit. The number is how many are left.
+- If you have changed a paragraph since the search, choosing a result from it only opens the item. Change the words in the search box to search again.
 
 Close search with the ✕, or with Escape while you are in it, to get the tree back. The next search starts empty.
 
@@ -128,7 +128,7 @@ In **Write**, and in very narrow windows, search lies over the page. It is put a
 
 Press **Ctrl+O**, type part of a title or heading and press Enter. Before you type, it lists the items you opened last. It doesn't look at other names or at the text; use search for those.
 
-Type **>** first to find a command instead, such as *New note* or *Move to folder*. If a command acts on the item selected in the tree, that item's name is shown beside it.
+Type **>** first to find a command instead, such as *New note* or *Move to folder…*. If a command acts on the item selected in the tree, that item's name is shown beside it.
 
 ### Shortcuts
 
@@ -150,8 +150,9 @@ The key for **Ctrl+\\** depends on your keyboard:
 
 Pulp saves your latest changes before it closes. If something holds it up, it stays open and shows a message.
 
-- **Your latest changes aren't saved yet.** Pulp couldn't save them. Wait for it to save, or close again to quit without them.
-- **Pulp is still finishing something.** Pulp closes by itself when that is done. If you would rather not wait, follow the message to quit anyway, but anything not saved yet is lost.
+- **Your latest changes aren't saved yet.** Pulp couldn't save them. Wait for it to save: the message goes away when it has. To quit without them, pause for two seconds, then close again. Closing again sooner keeps Pulp open, and the two seconds start again. If Pulp can save by then, it does, and then it closes.
+- **Pulp is still finishing something.** Pulp closes by itself when that is done. If you would rather not wait, pause for two seconds after the message appears, then close again. Pulp then quits, but anything not saved yet is lost.
+- **Pulp couldn't change the title.** Pulp stays open and says which title. Type it again, or close again after two seconds to quit without it.
 
 ### Known limits
 
