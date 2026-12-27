@@ -181,10 +181,12 @@ it('keeps what is shown when the item no longer matches', async () => {
   mock(undefined, () => null);
   mount();
   await search();
+  button(t('search.more', { n: 2 })).focus();
   fireEvent.click(button(t('search.more', { n: 2 })));
   await wait();
   expect(button('One ferry.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+  expect(document.activeElement).toBe(button(/^The night ferry/));
 });
 
 it('opens a sentence at its place and a title without one', async () => {

@@ -2645,3 +2645,51 @@ it('narrow: search from the drawer closes back to it, one Escape at a time; a ch
     vi.unstubAllGlobals();
   }
 });
+
+const media = (matches: (query: string) => boolean) =>
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: matches(query), media: query, addEventListener() {}, removeEventListener() {} }));
+
+it('a floating side panel, with its scrim, goes away when search opens beside it', async () => {
+  media((query) => query.includes('1100'));
+  try {
+    mock({ links_to: () => [] });
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await screen.findByRole('heading', { name: 'Title d1' });
+    await act(() => runCommand('panel.toggle'));
+    await screen.findByRole('dialog', { name: t('panel.name') });
+    await act(() => runCommand('search.open'));
+    expect(screen.queryByRole('dialog', { name: t('panel.name') })).toBeNull();
+    expect(document.activeElement).toBe(searchBox());
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('Write: a choice puts search away, and it comes back with its words', async () => {
+  mock({ search_project: found });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await act(() => runCommand('editor.toggleMode'));
+  await act(() => runCommand('search.open'));
+  await user.click(await searchFor(user, 'body'));
+  await waitFor(() => expect(bodyBox().textContent).toContain('Body of d2'));
+  expect(screen.queryByRole('textbox', { name: t('search.label') })).toBeNull();
+  await act(() => runCommand('search.open'));
+  expect(searchBox().value).toBe('body');
+});
+
+it('Escape returns to the text when search was opened again from it', async () => {
+  mock({ search_project: found });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(glass());
+  await user.click(await searchFor(user, 'body'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  const body = document.querySelector<HTMLElement>('.editor-body .ProseMirror')!;
+  act(() => body.focus());
+  await act(() => runCommand('search.open'));
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(body);
+});

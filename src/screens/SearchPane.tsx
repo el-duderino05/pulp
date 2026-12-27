@@ -62,7 +62,7 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
   const showAll = async (id: string, key: string, from: number) => {
     try {
       const found = await searchItem(project, sent.q, id);
-      if (found) reveal.current = `${key}:${from}`;
+      reveal.current = `${key}:${found ? from : 'title'}`;
       setAll((a) => ({ ...a, [key]: found?.hits ?? null }));
     } catch (e) {
       setFailed({ n: sent.n, error: friendlyMessage(e) });
@@ -72,7 +72,9 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
   useEffect(() => {
     const hit = reveal.current;
     reveal.current = null;
-    if (hit && document.activeElement === document.body) root.current?.querySelector<HTMLElement>(`[data-hit="${hit}"]`)?.focus();
+    if (!hit || document.activeElement !== document.body) return;
+    const at = (name: string) => root.current?.querySelector<HTMLElement>(`[data-hit="${name}"]`);
+    (at(hit) ?? at(hit.replace(/[^:]+$/, 'title')))?.focus(); // fewer sentences than before: the title
   }, [all]);
 
   const keys = (e: React.KeyboardEvent) => {
@@ -122,7 +124,7 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
             const more = key in all ? 0 : hitCount - hits.length;
             return (
               <li key={id} className={id === current ? 'hit on' : 'hit'}>
-                <button type="button" className="hit-title" aria-current={id === current || undefined} onClick={() => onOpen(id)}>
+                <button type="button" className="hit-title" data-hit={`${key}:title`} aria-current={id === current || undefined} onClick={() => onOpen(id)}>
                   <Icon />
                   <b>{marked(item.title, titleMarks)}</b>
                   <span className="sr-only">{word}</span>

@@ -224,8 +224,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   togglePanel.current = () => { setDrawer(false); void setPanel(!panelWanted.current); };
   const openSearch = useRef(() => {});
   openSearch.current = () => {
-    if (!searchRef.current?.contains(document.activeElement) && !searchShown) searchCame.current = document.activeElement as HTMLElement | null;
-    if (narrow && panelWanted.current) void setPanel(false);
+    if (!searchRef.current?.contains(document.activeElement)) searchCame.current = document.activeElement as HTMLElement | null;
+    if ((narrow || (floats && mode !== 'write')) && panelWanted.current) void setPanel(false); // its scrim would cover search
     flushSync(() => { setSearching(true); setSearchUp(true); });
     const box = searchRef.current?.querySelector('input');
     box?.focus();
@@ -782,7 +782,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           <SearchPane
             project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
             onOpen={(id, place) => {
-              if (openAt(id, place) && narrow) { setSearchUp(false); setDrawer(false); }
+              if (openAt(id, place) && overlay) { setSearchUp(false); setDrawer(false); }
             }}
           />
         </div>
