@@ -384,6 +384,7 @@ input {
 .picker-field:focus-within { border-color: var(--teal); outline: 2px solid var(--teal); outline-offset: 1px; }
 .picker-field svg, .picker-option svg { flex: none; }
 .picker-field input { flex: 1; min-width: 0; min-height: 0; padding: 0; border: none; outline: none; background: transparent; color: inherit; caret-color: var(--teal); }
+.picker [role="listbox"] { overflow-y: auto; }
 .picker-option { display: flex; align-items: center; gap: 10px; min-height: 36px; box-sizing: border-box; padding: 4px 10px; border-radius: 3px; cursor: pointer; }
 .picker-option:hover { background: var(--teal-tint); }
 .picker-option[aria-selected="true"] { background: var(--teal-tint); box-shadow: inset 2px 0 0 var(--teal); }

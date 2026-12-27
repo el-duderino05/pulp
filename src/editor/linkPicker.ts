@@ -88,7 +88,8 @@ export function stopLinking(view: EditorView): void {
 export function openBox(view: EditorView, { from, to }: Range = view.state.selection): void {
   const { doc } = view.state;
   if (!view.editable || !canLink(doc.resolve(from).parent) || !canLink(doc.resolve(to).parent)) return;
-  set(view, { mode: 'box', from, to, query: '', active: 0 });
+  // The writer may have scrolled away from the cursor: a box out of sight would take their typing.
+  view.dispatch(view.state.tr.setMeta(pickerKey, { mode: 'box', from, to, query: '', active: 0 }).scrollIntoView());
 }
 
 export function setQuery(view: EditorView, query: string): void {

@@ -10,6 +10,7 @@ import { normalizeDoc, serializeBody } from '../markdown';
 import { rank } from '../screens/useEntries';
 import { expectDesignRules } from '../test/designRules';
 import Editor, { type EditorHandle } from './Editor';
+import { listHeight } from './LinkPicker.tsx';
 import type { LinkChoice, LinkHost } from './links';
 
 const ANA = '01ARZ3NDEKTSV4RRFFQ69G5FA0';
@@ -206,6 +207,16 @@ describe('[[ in the text', () => {
     expect(m.links.create).not.toHaveBeenCalled();
   });
 
+  it('[[ where no link may go is only text', async () => {
+    const m = await mount('');
+    // No such place can be typed in today: code and other protected blocks are read-only.
+    const allows = vi.spyOn(m.editor.schema.nodes.paragraph, 'allowsMarkType').mockReturnValue(false);
+    m.type('[[an');
+    allows.mockRestore();
+    expect(list()).toBeNull();
+    expect(m.editor.state.doc.textContent).toBe('[[an');
+  });
+
   it('leaves keys with Ctrl, Shift or Alt alone', async () => {
     const m = await mount('');
     m.type('[[an');
@@ -286,6 +297,14 @@ describe('the Ctrl+K box', () => {
     act(() => { m.editor.view.focus(); m.editor.commands.setNodeSelection(3); });
     m.box();
     expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('brings its place into view: the writer may have scrolled away from the cursor', async () => {
+    const m = await mount('The last man');
+    const scrolled = vi.fn();
+    m.editor.on('transaction', ({ transaction }) => scrolled(transaction.scrolledIntoView));
+    m.box();
+    expect(scrolled.mock.calls[0]).toEqual([true]); // the next is only the focus leaving the text
   });
 
   it('Enter while an accent is being composed chooses nothing', async () => {
@@ -493,6 +512,15 @@ describe('for screen readers', () => {
     const m = await mount('');
     m.type('[[Rui');
     expect(screen.getByRole('status').textContent).toBe('No item called “Rui”. Make one and link to it:');
+  });
+});
+
+describe('listHeight', () => {
+  it('is the larger room above or below the words, less the rest of the list, and never under two rows', () => {
+    const seen = { top: 50, bottom: 800 };
+    expect(listHeight({ top: 600, bottom: 630 }, seen, 100)).toBe(442);
+    expect(listHeight({ top: 100, bottom: 130 }, seen, 100)).toBe(562);
+    expect(listHeight({ top: 100, bottom: 130 }, { top: 50, bottom: 200 }, 100)).toBe(88);
   });
 });
 

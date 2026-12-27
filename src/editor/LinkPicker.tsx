@@ -32,11 +32,19 @@ function look(row: Row, name: string) {
   return { Icon, title: <Title text={t(NEW_LABEL[row.make], { name })} query="" />, folder: '' };
 }
 
+type Span = { top: number; bottom: number };
+
+/** How high the rows may be, so that the list fits above or below the words; `rest` is what else it holds. It scrolls beyond that. */
+export function listHeight(words: Span, seen: Span, rest: number): number {
+  return Math.max(88, Math.max(words.top - seen.top, seen.bottom - words.bottom) - 8 - rest); // 88: two rows on a touch screen
+}
+
 /** The list of things to link to. linkPicker.ts decides when it is open and what the keys do. */
 export default function LinkPicker({ editor, host }: { editor: Editor; host: LinkHost }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   const { view } = editor;
   const picker = pickerKey.getState(editor.state);
@@ -70,7 +78,22 @@ export default function LinkPicker({ editor, host }: { editor: Editor; host: Lin
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (mode) void host.load(); }, [mode]); // names and recent items as they are now
-  useLayoutEffect(() => { if (picker) placeBy(box.current, view, picker.from, picker.to, true); });
+  useLayoutEffect(() => {
+    const sheet = box.current?.parentElement;
+    if (!picker || !box.current || !list.current || !sheet?.parentElement) return;
+    const seen = sheet.parentElement.getBoundingClientRect();
+    const words = { top: view.coordsAtPos(picker.from).top, bottom: view.coordsAtPos(picker.to, -1).bottom };
+    const top = Math.max(seen.top, sheet.getBoundingClientRect().top); // it never goes above the sheet
+    list.current.style.maxHeight = `${listHeight(words, { top, bottom: seen.bottom }, box.current.offsetHeight - list.current.offsetHeight)}px`;
+    placeBy(box.current, view, picker.from, picker.to, true);
+  });
+  // Not scrollIntoView, which would move the page too.
+  useLayoutEffect(() => {
+    const row = list.current?.children[active] as HTMLElement | undefined;
+    if (!list.current || !row) return;
+    const top = row.offsetTop - list.current.offsetTop;
+    list.current.scrollTop = Math.min(top, Math.max(list.current.scrollTop, top + row.offsetHeight - list.current.clientHeight));
+  }, [active, picker?.query]);
   useEffect(() => { if (mode === 'box') input.current?.focus({ preventScroll: true }); }, [mode]);
   // After `[[` the focus stays in the text, so the text says which row is chosen.
   useLayoutEffect(() => {
@@ -102,7 +125,7 @@ export default function LinkPicker({ editor, host }: { editor: Editor; host: Lin
       <p role="status" className={making ? 'picker-none' : 'sr-only'}>
         {making ? none : rows.length === 1 ? t('list.one') : t('list.count', { n: rows.length })}
       </p>
-      <div role="listbox" id={listId} aria-label={t('picker.label')}>
+      <div ref={list} role="listbox" tabIndex={-1} id={listId} aria-label={t('picker.label')}>
         {rows.map((row, i) => {
           const { Icon, title, folder } = look(row, name);
           return (
