@@ -3973,7 +3973,46 @@ describe('Write, narrow windows and phones', () => {
     expect(win.destroy).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(screen.getByRole('alert').textContent).toBe(t('editor.closeWaiting'));
+    await act(async () => { void close(); await vi.advanceTimersByTimeAsync(1000); }); // the last save gets a second
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('typing in the title while an item loads does not go on in that item', async () => {
+    const { slow, user } = await chooseSlowly();
+    await user.click(titleField());
+    await user.keyboard('sto');
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    const before = chapter();
+    await user.keyboard('rm');
+    expect(chapter()).toBe(before);
+    expect(document.activeElement).not.toBe(bodyBox());
+  });
+
+  it('writing on in the text while an item loads still leaves the cursor in the text', async () => {
+    const { slow, user } = await chooseSlowly();
+    act(() => bodyBox().focus());
+    await user.keyboard('x');
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(document.querySelector('.ProseMirror'));
+  });
+
+  it('text written after the closing message is sent before the next close quits', async () => {
+    const { calls, user } = await setup({ rename_node: () => new Promise(() => {}) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => { void close(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    let last = 0;
+    win.destroy.mockImplementation(async () => { last = sent(calls, 'save_document').length; });
+    act(() => { bodyBox().querySelector('p')!.textContent = 'Written since'; });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     await act(close);
     expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(last).toBe(1);
+    expect(sent(calls, 'save_document')[0].args.body).toContain('Written since');
   });
 });

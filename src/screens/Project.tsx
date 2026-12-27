@@ -135,7 +135,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
   const focusFirst = useRef(true); // a project's first document takes the cursor
-  const jump = useRef<{ place?: Place | null } | null>(null); // the next item to appear was chosen in the side panel
+  const jump = useRef<{ place?: Place | null; elsewhere: boolean } | null>(null); // the next item to appear was chosen in the side panel
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
   const [closeSlow, setCloseSlow] = useState(false); // unless that takes long: this says so, and the next one quits
@@ -495,7 +495,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setInfo(null);
     backSnapshotFailed.current = false;
     titleFocus.current = focus === 'title' && mayTake(chosen.current) ? id : null;
-    jump.current = focus === 'text' ? { place } : null;
+    // Asked while the old title is still there: once it has gone with its item, what was being typed in it looks like nothing in use.
+    const a = document.activeElement;
+    const elsewhere = onScreen(a) && a !== chosen.current && !a.classList.contains('ProseMirror');
+    jump.current = focus === 'text' ? { place, elsewhere } : null;
     setPreview(null);
     showDoc(id, next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
@@ -707,7 +710,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     void getCurrentWindow().onCloseRequested(async (event) => {
       event.preventDefault();
       if (closing.current) {
-        if (stuck) await getCurrentWindow().destroy().catch((e) => setError(friendlyMessage(e)));
+        if (!stuck) return;
+        // What was written since goes first, but the save may be what is stuck.
+        await Promise.race([editorRef.current?.flush().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
+        await getCurrentWindow().destroy().catch((e) => setError(friendlyMessage(e)));
         return;
       }
       closing.current = true;
@@ -987,7 +993,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
                 focusFirst.current = false;
                 if (to) { // the writer asked to go there; without a place, or when it is gone, to the start
                   // Gone elsewhere while it loaded: the text waits, without the focus.
-                  const take = mayTake(chosen.current);
+                  const take = !to.elsewhere && mayTake(chosen.current);
                   if (take && to.place && editorRef.current?.select(to.place)) return;
                   ed.view.dom.closest('.project-scroll')!.scrollTop = 0; // still where the last item was
                   if (take) ed.view.focus();
