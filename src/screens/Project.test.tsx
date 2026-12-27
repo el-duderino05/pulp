@@ -631,7 +631,7 @@ it('switch with a failing save keeps the editor', async () => {
   await user.click(item('Chapter 2'));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(t('error.Locked')));
   expect(screen.getByRole('heading', { name: 'Title d1' })).toBeTruthy();
-  expect(document.querySelector('.editor-body')!.textContent).toContain('x');
+  expect(bodyBox().textContent).toContain('x');
   expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toEqual([]);
   expect(item('Chapter 1').getAttribute('aria-selected')).toBe('true');
 });
@@ -2692,4 +2692,57 @@ it('Escape returns to the text when search was opened again from it', async () =
   await act(() => runCommand('search.open'));
   await user.keyboard('{Escape}');
   expect(document.activeElement).toBe(body);
+});
+
+it('opening search does nothing while a dialog is open', async () => {
+  mock({ list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }] });
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  for (const [command, label] of [['snapshot.save', 'snapshot.save'], ['snapshot.list', 'snapshot.list'], ['project.moveToFolder', null]] as const) {
+    await act(() => runCommand(command));
+    const dialog = await screen.findByRole('dialog', label ? undefined : {});
+    const focused = document.activeElement;
+    await act(() => runCommand('search.open'));
+    expect(screen.queryByRole('textbox', { name: t('search.label') })).toBeNull();
+    expect(document.activeElement).toBe(focused);
+    fireEvent.click(within(dialog).getByRole('button', { name: label === 'snapshot.list' ? t('common.close') : t('common.cancel') }));
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
+  }
+  await act(() => runCommand('search.open'));
+  expect(searchBox()).toBeTruthy();
+});
+
+it('choosing a sentence opens the item with the match selected', async () => {
+  mock({ search_project: found });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await user.click(glass());
+  await user.click(await searchFor(user, 'body'));
+  await screen.findByRole('heading', { name: 'Title d2' });
+  await waitFor(() => expect(window.getSelection()!.toString()).toBe('Body'));
+});
+
+it('a jump whose save fails leaves search over the page, with the focus', async () => {
+  const calls = mock({ search_project: found, save_document: () => { throw { code: 'Locked', detail: '' }; } });
+  const user = userEvent.setup();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await act(() => runCommand('editor.toggleMode'));
+  await user.type(bodyBox(), 'x');
+  await act(() => runCommand('search.open'));
+  const hit = await searchFor(user, 'body');
+  await user.click(hit);
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(sent(calls, 'read_document').filter((c) => c.args.id === 'd2')).toHaveLength(0);
+  expect(searchBox().value).toBe('body');
+  expect(document.activeElement).toBe(hit);
+});
+
+it('docked search is a search landmark', async () => {
+  mock();
+  render(<Project opened={opened()} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  await act(() => runCommand('search.open'));
+  expect(screen.getByRole('search', { name: t('search.label') })).toBeTruthy();
 });

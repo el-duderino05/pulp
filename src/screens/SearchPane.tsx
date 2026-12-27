@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchItem, searchProject, type Hit, type ItemType, type Place } from '../app/core';
 import { friendlyMessage } from '../app/errors';
 import { SearchIcon, WarningIcon, XIcon } from '../components/Icons';
@@ -54,6 +54,9 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
   };
 
   const got = useLoaded(load, project, sent.q, sent.n);
+  // The marks are places in the title as it was when the answer came.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const titles = useMemo(() => new Map(got?.data?.map(({ id }) => [id, find(id)?.title])), [got?.data]);
   // An item trashed since the answer is left out.
   const items = sent.q ? got?.data?.flatMap((found) => { const item = find(found.id); return item ? [{ ...found, item }] : []; }) : undefined;
   const shown = items?.filter(({ item }) => filter === 'all' || (item.itemType ?? 'document') === filter);
@@ -64,6 +67,7 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
       const found = await searchItem(project, sent.q, id);
       reveal.current = `${key}:${found ? from : 'title'}`;
       setAll((a) => ({ ...a, [key]: found?.hits ?? null }));
+      setFailed(null);
     } catch (e) {
       setFailed({ n: sent.n, error: friendlyMessage(e) });
     }
@@ -111,8 +115,8 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
         {shown?.length === 0 && (
           <div className="panel-empty search-none">
             <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M24 10h30l8 8v36H24z" /><path d="M54 10v8h8M31 26h20M31 33h12" /><circle cx="60" cy="40" r="9" /><path d="M67 47l9 9" /></svg>
-            <p>{t('search.none', { query: sent.q })}</p>
-            <p className="note">{t('search.noneHow')}</p>
+            <p>{items?.length ? t('search.noneOfKind', { kind: t(FILTERS.find(([kind]) => kind === filter)![1]), query: sent.q }) : t('search.none', { query: sent.q })}</p>
+            <p className="note">{t(items?.length ? 'search.otherKinds' : 'search.noneHow')}</p>
           </div>
         )}
       </div>
@@ -126,14 +130,14 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
               <li key={id} className={id === current ? 'hit on' : 'hit'}>
                 <button type="button" className="hit-title" data-hit={`${key}:title`} aria-current={id === current || undefined} onClick={() => onOpen(id)}>
                   <Icon />
-                  <b>{marked(item.title, titleMarks)}</b>
+                  <b>{marked(item.title, item.title === titles.get(id) ? titleMarks : [])}</b>
                   <span className="sr-only">{word}</span>
                   <span className="hit-folder">{item.folder}</span>
                 </button>
                 {(all[key] ?? hits).map((hit, i) => (
                   <button key={i} type="button" className="hit-text" data-hit={`${key}:${i}`} onClick={() => onOpen(id, hit.place)}>{marked(hit.text, hit.marks)}</button>
                 ))}
-                {more > 0 && <button type="button" className="hit-more" onClick={() => void showAll(id, key, hits.length)}>{t('search.more', { n: more })}</button>}
+                {more > 0 && <button type="button" className="hit-more" aria-label={t('search.moreIn', { n: more, title: item.title })} onClick={() => void showAll(id, key, hits.length)}>{t('search.more', { n: more })}</button>}
               </li>
             );
           })}

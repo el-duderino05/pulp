@@ -29,6 +29,9 @@ export function listCommands(): Command[] {
   return [...commands.values()];
 }
 
+/** For `enabled`: a command that would act behind an open dialog, or take the focus out of it, waits. */
+export const noDialog = () => !document.querySelector('[aria-modal="true"]');
+
 // Canonical form: "Ctrl+Shift+Alt+<key lowercased>"; Cmd counts as Ctrl.
 const canon = (ctrl: boolean, shift: boolean, alt: boolean, key: string) =>
   [ctrl && 'ctrl', shift && 'shift', alt && 'alt', key.toLowerCase()].filter(Boolean).join('+');

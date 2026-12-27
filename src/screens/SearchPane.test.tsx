@@ -130,7 +130,8 @@ it('lists marked titles, folders and two sentences as plain text, and counts the
   expect(button('Two <b>bold</b>.')).toBeTruthy();
   expect(container.querySelector('.hits b b')).toBeNull();
   expect(button(/^Ferry timetable/)).toBeTruthy(); // no sentences, still shown
-  expect(button(t('search.more', { n: 2 }))).toBeTruthy();
+  const more = button(t('search.moreIn', { n: 2, title: 'The night ferry' }));
+  expect(more.getAttribute('aria-label')!.startsWith(more.textContent!)).toBe(true);
   expectDesignRules(container);
 });
 
@@ -168,8 +169,8 @@ it('“Show 2 more” loads the rest and moves the focus to the first of them', 
   const calls = mock(undefined, () => rest);
   mount();
   await search();
-  button(t('search.more', { n: 2 })).focus();
-  fireEvent.click(button(t('search.more', { n: 2 })));
+  button(t('search.moreIn', { n: 2, title: 'The night ferry' })).focus();
+  fireEvent.click(button(t('search.moreIn', { n: 2, title: 'The night ferry' })));
   await wait();
   expect(calls.find((c) => c.cmd === 'search_item')!.args).toEqual({ project: 'p1', query: 'ferry', id: 'd1' });
   expect(button('Four.')).toBeTruthy();
@@ -181,8 +182,8 @@ it('keeps what is shown when the item no longer matches', async () => {
   mock(undefined, () => null);
   mount();
   await search();
-  button(t('search.more', { n: 2 })).focus();
-  fireEvent.click(button(t('search.more', { n: 2 })));
+  button(t('search.moreIn', { n: 2, title: 'The night ferry' })).focus();
+  fireEvent.click(button(t('search.moreIn', { n: 2, title: 'The night ferry' })));
   await wait();
   expect(button('One ferry.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
@@ -222,4 +223,58 @@ it('✕ and Escape close', async () => {
   fireEvent.click(button(t('search.close')));
   await press('Escape', box());
   expect(props.onClose).toHaveBeenCalledTimes(2);
+});
+
+it('a filter that hides every match says so, not that nothing was found', async () => {
+  mock(() => [d1]);
+  const { container } = mount();
+  await search();
+  fireEvent.click(button(t('search.notes')));
+  expect(live(container).textContent).toContain(t('search.noneOfKind', { kind: t('search.notes'), query: 'ferry' }));
+  expect(live(container).textContent).toContain(t('search.otherKinds'));
+  expect(live(container).textContent).not.toContain(t('search.none', { query: 'ferry' }));
+});
+
+it('does not mark a title that changed after the answer', async () => {
+  mock();
+  const { props, rerender } = mount();
+  await search();
+  rerender(<SearchPane {...props} find={(id) => (id === 'd1' ? { ...ITEMS.d1, title: 'Renamed chapter here' } : find(id))} />);
+  expect(button(/^Renamed chapter here/).querySelector('mark')).toBeNull();
+});
+
+it('a “Show more” error goes when a retry works', async () => {
+  let fails = 1;
+  mock(undefined, () => { if (fails-- > 0) throw 'boom'; return d1; });
+  mount();
+  await search();
+  const more = () => button(t('search.moreIn', { n: 2, title: 'The night ferry' }));
+  fireEvent.click(more());
+  await wait();
+  expect(screen.getByRole('alert')).toBeTruthy();
+  fireEvent.click(more());
+  await wait();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('a “Show more” error does not outlive its search', async () => {
+  mock(undefined, () => { throw 'boom'; });
+  mount();
+  await search();
+  fireEvent.click(button(t('search.moreIn', { n: 2, title: 'The night ferry' })));
+  await wait();
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await search('other');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('searching again closes what “Show more” had opened', async () => {
+  mock(undefined, () => d1);
+  mount();
+  await search();
+  fireEvent.click(button(t('search.moreIn', { n: 2, title: 'The night ferry' })));
+  await wait();
+  expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
+  await press('Enter', box());
+  expect(button(t('search.moreIn', { n: 2, title: 'The night ferry' }))).toBeTruthy();
 });

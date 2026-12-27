@@ -8,7 +8,7 @@ import {
   renameNode, reorderNode, restoreSnapshot, setPanelOpen, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type Place, type SnapshotRow, type TreeNode,
 } from '../app/core';
-import { registerCommand, runCommand, setErrorSink } from '../app/commands';
+import { noDialog, registerCommand, runCommand, setErrorSink } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
 import Editor, { type EditorHandle } from '../editor/Editor';
@@ -371,21 +371,22 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   closeSnapshotRef.current = closeSnapshot;
   const backSnapshotFailed = useRef(false); // the second Back goes ahead; the document is already saved
 
+  // False when the item on screen had to stay.
   const open = useCallback(async (id: string, focus?: 'title' | 'text', place?: Place | null) => {
     // Already open and editable: what is on screen is the newest there is, so never read an older copy over it.
     // A locked editor (a restore whose re-read failed) or a missing one is still reloaded.
     if (id === live.current.openId && editorRef.current && !editorRef.current.locked()) {
       setPreview(null);
       if (focus === 'text' && !(place && editorRef.current.select(place))) editorRef.current.focus();
-      return;
+      return true;
     }
     if (!(await leaveDocument())) {
       setSelectedId(live.current.openId);
-      return;
+      return false;
     }
     await closeSnapshot();
     const next = await readDocument(pid, id);
-    if (!(await leaveDocument())) { setSelectedId(live.current.openId); return; } // typed while loading
+    if (!(await leaveDocument())) { setSelectedId(live.current.openId); return false; } // typed while loading
     editorRef.current?.lock(true); // saved for the last time: it takes no typing until the new one replaces it
     setSaveError(null);
     setSaveState('saved');
@@ -399,6 +400,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setOpenId(id);
     noteOpened(pid, id).catch(() => {}); // only the order of suggestions depends on it
     live.current.openId = id; // a rename that ends before the next render must not retitle this item
+    return true;
   }, [pid, closeSnapshot]);
 
   useEffect(() => {
@@ -473,7 +475,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', enabled: () => !!live.current.openId,
         run: () => togglePanel.current(),
       }),
-      registerCommand({ id: 'search.open', label: 'search.label', shortcut: 'Ctrl+Shift+F', run: () => openSearch.current() }),
+      registerCommand({ id: 'search.open', label: 'search.label', shortcut: 'Ctrl+Shift+F', enabled: noDialog, run: () => openSearch.current() }),
       registerCommand({
         id: 'editor.link', label: 'command.link', shortcut: 'Ctrl+K', enabled: () => !!live.current.openId,
         run: () => editorRef.current?.link(),
@@ -648,16 +650,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSelectedId(id);
     live.current.selectedId = id; // commands run before the next render
     if (action === 'open') {
-      if (opens) { if (drawer) closeDrawer(); void act(() => open(id)); }
+      if (opens) { if (drawer) closeDrawer(); void act(async () => { await open(id); }); }
       return;
     }
     run(`project.${action}`);
   };
-  // An item chosen beside the page, at a place in it. False when it cannot be taken up now.
-  const openAt = (id: string, place?: Place | null) => {
+  // An item chosen beside the page, at a place in it. False when it cannot be taken up now; `opened` once it is up.
+  const openAt = (id: string, place?: Place | null, opened?: () => void) => {
     if (busyRef.current) return false; // as in onAction
     setSelectedId(id);
-    void act(() => open(id, 'text', place));
+    void act(async () => { if (await open(id, 'text', place)) opened?.(); });
     return true;
   };
   const beforeSearch = async () => {
@@ -777,12 +779,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         {narrow && searchShown && <div className="drawer-scrim" onClick={closeSearch} />}
         <div
           ref={searchRef} hidden={!searchShown} className={overlay ? 'search-side search-over' : 'search-side'}
-          {...(overlay ? { role: 'dialog', 'aria-modal': false, 'aria-label': t('search.label') } : {})}
+          {...(overlay ? { role: 'dialog', 'aria-modal': false } : { role: 'search' })} aria-label={t('search.label')}
         >
           <SearchPane
             project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
             onOpen={(id, place) => {
-              if (openAt(id, place) && overlay) { setSearchUp(false); setDrawer(false); }
+              openAt(id, place, () => { if (overlay) { setSearchUp(false); setDrawer(false); } }); // a failed save keeps it up
             }}
           />
         </div>
@@ -829,7 +831,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped
             <p className="note">
               {t('project.notShowing')}{' '}
-              <button type="button" className="btn" onClick={() => void act(() => open(openId))}>{t('project.showAgain')}</button>
+              <button type="button" className="btn" onClick={() => void act(async () => { await open(openId); })}>{t('project.showAgain')}</button>
             </p>
           )}
           {doc && openId && (
