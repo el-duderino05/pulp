@@ -3494,7 +3494,6 @@ describe('Write, narrow windows and phones', () => {
     act(() => item(row).focus());
     await user.keyboard('{F2}');
     await user.keyboard('Harbour{Enter}');
-    expect(renamed(calls)).toEqual([]);
     await slow.release();
     await shown(row === 'Scene' ? 'Title d2' : 'Harbour');
     await waitFor(() => expect(renamed(calls)).toEqual(['Harbour']));
@@ -3502,15 +3501,16 @@ describe('Write, narrow windows and phones', () => {
     if (row === 'Scene') expect(document.activeElement).toBe(item('Scene'));
   });
 
-  it('closing while a name waits for a loading item saves it first', async () => {
-    const { slow, calls, user } = await chooseSlowly();
+  it('closing while an item loads waits for a name on its way, and not for the item', async () => {
+    const renames = heldRenames();
+    const { calls, user } = await chooseSlowly({ rename_node: renames.rename_node });
     act(() => item('Scene').focus());
     await user.keyboard('{F2}');
     await user.keyboard('Harbour{Enter}');
     const closed = win.handler!({ preventDefault: () => {} } as CloseEvent);
     await frames();
     expect(win.destroy).not.toHaveBeenCalled();
-    await slow.release();
+    await act(async () => renames.jobs[0].ok());
     await act(() => closed);
     expect(renamed(calls)).toEqual(['Harbour']);
     expect(win.destroy).toHaveBeenCalled();
@@ -3606,7 +3606,7 @@ describe('Write, narrow windows and phones', () => {
   });
 
   it.each([['snapshot.save'], ['snapshot.list']])('%s asked for before typing somewhere else does not open over it', async (command) => {
-    let saved!: () => void;
+    let saved = () => {}; // the name box waits for no save
     let held = false;
     mock({
       save_document: () => (held ? new Promise<void>((done) => { saved = done; }) : null),
@@ -3619,6 +3619,7 @@ describe('Write, narrow windows and phones', () => {
     held = true;
     await user.type(bodyBox(), '!');
     await act(async () => { void runCommand(command); });
+    if (command === 'snapshot.save') await user.keyboard('{Escape}'); // it opened at once, before anything was typed
     await act(() => runCommand('search.open'));
     await user.keyboard('sto');
     held = false;
@@ -3648,5 +3649,331 @@ describe('Write, narrow windows and phones', () => {
     await user.keyboard('rm');
     expect(sidePanel()).toBeNull();
     expect(titleField().value).toContain('storm');
+  });
+
+  // Fix round 4: what waits, names on their way, and closing.
+  const gated = (cmd: string) => {
+    const waiting: (() => void)[] = [];
+    let on = false;
+    return {
+      hold: () => { on = true; },
+      release: () => act(async () => { on = false; waiting.splice(0).forEach((go) => go()); }),
+      over: { [cmd]: () => (on ? new Promise<null>((done) => { waiting.push(() => done(null)); }) : null) },
+    };
+  };
+  const rename = async (user: ReturnType<typeof userEvent.setup>, row: string, keys: string) => {
+    act(() => item(row).focus());
+    await user.keyboard('{F2}');
+    await user.keyboard(keys);
+  };
+  const close = () => win.handler!({ preventDefault: () => {} } as CloseEvent);
+
+  const linked = async () => {
+    widths(TIGHT_Q);
+    const save = gated('save_document');
+    mock({ read_document: readLinked, ...noPanel, ...save.over }, linkTree);
+    const user = userEvent.setup();
+    render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+    await screen.findByText('Tomás');
+    save.hold();
+    await user.type(bodyBox(), '!');
+    return { save, user };
+  };
+  const followLink = () => act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+
+  it('a link followed during a slow save does not take the focus from the title', async () => {
+    const { save, user } = await linked();
+    await followLink();
+    await user.click(titleField());
+    await user.keyboard('sto');
+    await save.release();
+    await frames();
+    await user.keyboard('rm');
+    expect(titleField().value).toContain('storm');
+    expect(sidePanel()).toBeNull();
+  });
+
+  it('a link followed during a slow save, with nothing done since, still opens the panel', async () => {
+    const { save } = await linked();
+    await followLink();
+    await save.release();
+    await waitFor(() => expect(sidePanel()?.contains(document.activeElement)).toBe(true));
+  });
+
+  it('a link followed in one layout does not open the panel in another', async () => {
+    const { save } = await linked();
+    await followLink();
+    await act(() => runCommand('editor.toggleMode'));
+    await save.release();
+    await frames();
+    expect(sidePanel()).toBeNull();
+  });
+
+  it.each(['by key', 'by a link'])('a panel asked for %s does not come up over typing that went on in the text', async (how) => {
+    const { save, user } = await linked();
+    if (how === 'by key') await openers.panel();
+    else await followLink();
+    await user.keyboard('sto');
+    await save.release();
+    await frames();
+    await user.keyboard('rm');
+    expect(sidePanel()).toBeNull();
+    expect(chapter()).toContain('storm');
+  });
+
+  it('a panel button pressed while an item loads does not become where that item was chosen', async () => {
+    const { slow, user } = await chooseSlowly();
+    act(() => screen.getByRole('button', { name: t('project.back') }).focus());
+    await openers.panel();
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: t('project.back') }));
+    void user;
+  });
+
+  // The key is not the person using what they chose from.
+  it.each([['Shift', '{Shift}'], ['Ctrl', '{Control}'], ['a second Enter', '{Enter}']])('%s on the chosen row does not keep the cursor from the text', async (_, key) => {
+    const { slow, user } = await chooseSlowly();
+    await user.keyboard(key);
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(document.querySelector('.ProseMirror'));
+  });
+
+  it('Enter in the text is typing: a panel still waiting does not come up over it', async () => {
+    const { save } = await linked();
+    act(() => bodyBox().focus());
+    await openers.panel();
+    fireEvent.keyDown(bodyBox(), { key: 'Enter' });
+    await save.release();
+    await frames();
+    expect(sidePanel()).toBeNull();
+  });
+
+  it('the snapshot name box opens at once, so what is typed next is its name and not the chapter', async () => {
+    const save = gated('save_document');
+    const calls = mock({ ...save.over, take_snapshot: () => 's1' });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    save.hold();
+    await user.type(bodyBox(), '!');
+    const before = chapter();
+    await act(async () => { void runCommand('snapshot.save'); });
+    await user.keyboard('Before{Enter}');
+    expect(chapter()).toBe(before);
+    expect(sent(calls, 'take_snapshot')).toEqual([]); // the text goes first
+    await save.release();
+    await waitFor(() => expect(sent(calls, 'take_snapshot').map((c) => c.args.kind.name)).toEqual(['Before']));
+  });
+
+  it('a version list that does not open says so', async () => {
+    const save = gated('save_document');
+    mock({ ...save.over, list_snapshots: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    save.hold();
+    await user.type(bodyBox(), '!');
+    await act(async () => { void runCommand('snapshot.list'); });
+    await user.keyboard('sto');
+    await save.release();
+    await frames();
+    await user.keyboard('rm');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(chapter()).toContain('storm');
+    expect(screen.getByRole('alert').textContent).toBe(t('snapshot.listNotOpened'));
+  });
+
+  // "New folder" is on its way until release().
+  const makingFolder = async (over: Record<string, (args: any) => unknown> = {}) => {
+    const make = gated('create_folder');
+    make.hold();
+    const ctx = await setup({ ...make.over, ...over });
+    await ctx.user.click(screen.getByRole('button', { name: t('project.newFolder') }));
+    expect(sent(ctx.calls, 'create_folder')).toHaveLength(1);
+    return { ...ctx, make };
+  };
+
+  it.each([['left unfinished', ''], ['entered', '{Enter}']])('a title %s after a tree name for the open item stays, and the newer name is sent last', async (_, end) => {
+    const { calls, user, make } = await makingFolder();
+    await rename(user, 'Chapter 1', 'Aaa{Enter}');
+    expect(titleField().value).toBe('Aaa');
+    await user.clear(titleField());
+    await user.type(titleField(), `Bbb${end}`);
+    await make.release();
+    await frames();
+    expect(titleField().value).toBe('Bbb');
+    expect(renamed(calls)).toEqual(end ? ['Aaa', 'Bbb'] : ['Aaa']);
+  });
+
+  it('two names for one row during an action are both sent, in order, also when the second is the old name', async () => {
+    const renames = heldRenames();
+    const { calls, user } = await makingFolder({ rename_node: renames.rename_node });
+    await rename(user, 'Chapter 2', 'Aaa{Enter}');
+    act(() => item('Chapter 2').focus());
+    await user.keyboard('{F2}');
+    expect(boxFor('Aaa')!.value).toBe('Aaa'); // the newest name, not the tree's
+    await user.keyboard('Chapter 2{Enter}');
+    await act(async () => renames.jobs[0].ok());
+    await waitFor(() => expect(renames.jobs).toHaveLength(2));
+    await act(async () => renames.jobs[1].ok());
+    expect(sent(calls, 'rename_node').map((c) => [c.args.id, c.args.title])).toEqual([['d2', 'Aaa'], ['d2', 'Chapter 2']]);
+  });
+
+  it('a rename box left as it was, over a name still on its way, does not undo it', async () => {
+    const renames = heldRenames();
+    const { calls, user } = await setup({ rename_node: renames.rename_node });
+    await rename(user, 'Chapter 2', 'Aaa{Enter}');
+    await rename(user, 'Chapter 2', '{Enter}');
+    await act(async () => renames.jobs[0].ok());
+    await frames();
+    expect(renamed(calls)).toEqual(['Aaa']);
+  });
+
+  it('an old title or tree that arrives after a rename does not replace the new one', async () => {
+    const names = { d1: 'Chapter 1' };
+    const waiting: (() => void)[] = [];
+    let hold = false;
+    // Answers with what was so when it was asked.
+    const slow = (now: () => unknown) => () => { const then = now(); return hold ? new Promise((done) => { waiting.push(() => done(then)); }) : then; };
+    const tree = () => [{ ...baseTree()[0], children: [doc('d1', names.d1), doc('d2', 'Chapter 2')] }];
+    const calls = mock({
+      read_document: slow(() => ({ title: names.d1, body: 'Body' })),
+      project_tree: slow(tree),
+      rename_node: (a) => { names.d1 = a.title; return null; },
+    });
+    const user = userEvent.setup();
+    render(<Project opened={opened({ tree: tree() })} onBack={vi.fn()} />);
+    await shown('Chapter 1');
+    const let1 = (n: number) => act(async () => { waiting.splice(n, 1)[0](); });
+    hold = true;
+    await act(async () => { void runCommand('project.newFolder'); });
+    await waitFor(() => expect(waiting).toHaveLength(1)); // the folder's tree
+    await let1(0);
+    await waitFor(() => expect(waiting).toHaveLength(1)); // its read of the open item
+    await user.clear(titleField());
+    await user.type(titleField(), 'Harbour{Enter}');
+    await waitFor(() => expect(waiting).toHaveLength(2)); // the rename's tree
+    await let1(1);
+    await let1(0);
+    await frames();
+    expect(renamed(calls)).toEqual(['Harbour']);
+    expect(titleField().value).toBe('Harbour');
+    // The same for two trees that cross.
+    await act(async () => { void runCommand('project.newFolder'); });
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    await user.clear(titleField());
+    await user.type(titleField(), 'Pier{Enter}');
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    await let1(1);
+    await let1(0);
+    expect(item('Pier')).toBeTruthy();
+  });
+
+  it('a name entered after Restore was pressed outlives the restored title', async () => {
+    const save = gated('save_document');
+    const { calls, user } = await setup({ ...save.over, list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }] });
+    await act(async () => { await runCommand('snapshot.list'); });
+    save.hold();
+    await user.type(bodyBox(), '!');
+    await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+    expect(sent(calls, 'restore_snapshot')).toEqual([]); // the text goes first
+    await rename(user, 'Chapter 1', 'Harbour{Enter}');
+    await save.release();
+    await waitFor(() => expect(sent(calls, 'restore_snapshot')).toHaveLength(1));
+    await waitFor(() => expect(titleField().value).toBe('Harbour'));
+    const order = calls.map((c) => c.cmd).filter((c) => c === 'restore_snapshot' || c === 'rename_node');
+    expect(order).toEqual(['rename_node', 'restore_snapshot', 'rename_node']); // the snapshot brought its own title
+  });
+
+  it('a name entered while the snapshot is being restored is saved after it', async () => {
+    const back = gated('restore_snapshot');
+    back.hold();
+    const { calls, user } = await setup({ ...back.over, list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }] });
+    await act(async () => { await runCommand('snapshot.list'); });
+    await user.click(await screen.findByRole('button', { name: t('snapshot.restore') }));
+    await waitFor(() => expect(sent(calls, 'restore_snapshot')).toHaveLength(1));
+    await rename(user, 'Chapter 1', 'Harbour{Enter}');
+    expect(renamed(calls)).toEqual([]);
+    await back.release();
+    await waitFor(() => expect(titleField().value).toBe('Harbour'));
+    expect(renamed(calls)).toEqual(['Harbour']);
+  });
+
+  it.each(['taken', 'refused'])('the error of a load that failed stays when a name entered meanwhile is %s', async (end) => {
+    const renames = heldRenames();
+    let fail!: () => void;
+    const calls = mock({ rename_node: renames.rename_node, read_document: ({ id }) => (id === 'd2' ? new Promise((_, no) => { fail = () => no({ code: 'Locked', detail: '' }); }) : { title: `Title ${id}`, body: '' }) });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await chooseBySwitcher(user);
+    await rename(user, 'Scene', 'Harbour{Enter}');
+    await act(async () => fail());
+    await act(async () => { if (end === 'taken') renames.jobs[0].ok(); else renames.jobs[0].fail(); });
+    await frames();
+    expect(renamed(calls)).toEqual(['Harbour']);
+    const alerts = screen.getAllByRole('alert').map((a) => a.textContent);
+    expect(alerts).toContain(t('error.Locked'));
+    expect(alerts).toHaveLength(end === 'taken' ? 1 : 2);
+  });
+
+  it('closing stops once when a tree name was refused, even if a later name for another item was taken', async () => {
+    const { user } = await makingFolder({ rename_node: ({ id }) => (id === 'd2' ? Promise.reject({ code: 'Locked', detail: '' }) : null) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    await rename(user, 'Notes', 'Papers{Enter}');
+    await act(close);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Harbour');
+    await act(close);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name entered during the closing snapshot is waited for, and its failure stops the close', async () => {
+    const snap = gated('take_snapshot');
+    const { user } = await setup({ ...snap.over, rename_node: () => Promise.reject({ code: 'Locked', detail: '' }) });
+    await user.type(bodyBox(), '!');
+    snap.hold();
+    let closed!: Promise<void>;
+    await act(async () => { closed = close(); });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    await snap.release();
+    await act(() => closed);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Harbour');
+    await user.type(bodyBox(), 'x'); // it takes typing again
+    expect(chapter()).toContain('x');
+  });
+
+  it('Back waits for a name entered during its snapshot, and stops when it is refused', async () => {
+    const snap = gated('take_snapshot');
+    const { calls, user } = await setup({ ...snap.over, rename_node: () => Promise.reject({ code: 'Locked', detail: '' }) });
+    await user.type(bodyBox(), '!');
+    snap.hold();
+    await user.click(screen.getByRole('button', { name: t('project.back') }));
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    await snap.release();
+    await frames();
+    expect(sent(calls, 'close_project')).toEqual([]);
+    expect(screen.getByRole('alert').textContent).toContain('Harbour');
+  });
+
+  it.each(['rename_node', 'save_document', 'take_snapshot'])('a %s that never answers holds the close with a message; closing again quits', async (cmd) => {
+    const { calls, user } = await setup({ [cmd]: () => new Promise(() => {}) });
+    await user.type(bodyBox(), '!');
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => { void close(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(sent(calls, 'save_document')).toHaveLength(1); // the text, before anything is waited for
+    await act(close); // too soon: nothing has been said yet
+    expect(win.destroy).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.getByRole('alert').textContent).toBe(t('editor.closeWaiting'));
+    await act(close);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 });

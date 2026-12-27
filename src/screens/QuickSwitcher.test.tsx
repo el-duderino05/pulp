@@ -193,14 +193,10 @@ it('a failed save keeps the item and shows the banner', async () => {
 
 it('a choice made while the app is busy does nothing', async () => {
   let release = () => {};
-  const { calls } = await start({ rename_node: () => new Promise((done) => { release = () => done(null); }) });
-  fireEvent.click(treeRow('Places'));
-  treeRow('Places').focus();
-  key('F2');
-  fireEvent.change(document.activeElement!, { target: { value: 'Lands' } });
-  // The name box keeps keys to itself; opened from outside it, the box takes its focus and so renames on the way.
-  fireEvent.keyDown(document.body, { key: 'o', ctrlKey: true });
-  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
+  const { calls } = await start({ create_folder: () => new Promise((done) => { release = () => done('f9'); }) });
+  await openBox();
+  fireEvent.click(screen.getByRole('button', { name: t('project.newFolder'), hidden: true })); // begun with the box up: it does not open during an action
+  await waitFor(() => expect(sent(calls, 'create_folder')).toHaveLength(1));
   type('night');
   key('Enter');
   type('> snapshots');

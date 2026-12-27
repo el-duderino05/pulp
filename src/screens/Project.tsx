@@ -94,9 +94,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const busyRef = useRef(false);
   const editorRef = useRef<EditorHandle>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [renameError, setRenameError] = useState<string | null>(null); // its own: a click that follows the blur must not clear it
-  const renaming = useRef<Promise<void> | null>(null); // a title rename still on its way
-  const titleLost = useRef(false); // one failed: Back and close stop once, or the error goes with the screen
+  const [renameErrors, setRenameErrors] = useState<{ id: string; message: string }[]>([]); // their own: a click that follows the blur must not clear them
+  const renaming = useRef<Promise<void> | null>(null); // the last of the names on their way, which go one at a time
+  const lost = useRef(new Set<string>()); // items whose name was refused: Back and close stop once, or the error goes with the screen
+  const asked = useRef(new Map<string, { title: string }>()); // the newest name of an item, while it is on its way
+  const landed = useRef(new Map<string, string>()); // names taken since the item was last read: that read may be older
   const titleFocus = useRef<string | null>(null); // the new item whose title takes the cursor, once
   const [kindMenu, setKindMenu] = useState(false);
   const profileRef = useRef<HTMLButtonElement>(null);
@@ -136,6 +138,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const jump = useRef<{ place?: Place | null } | null>(null); // the next item to appear was chosen in the side panel
   const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
   const closing = useRef(false); // a close request that arrives while another is handled is ignored
+  const [closeSlow, setCloseSlow] = useState(false); // unless that takes long: this says so, and the next one quits
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
   const [quitting, setQuitting] = useState(false);
   // Search stands in the tree's place. In Write or a narrow window it lies over the page instead, and can be out of
@@ -157,41 +160,45 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const live = useRef({ tree, selectedId, openId, floats, mode, tight, panelShown });
   live.current = { tree, selectedId, openId, floats, mode, tight, panelShown };
 
-  // What had the focus when the person last chose something to do: what it brings may take the focus from there only.
-  const chosen = useRef<Element | null>(null);
+  // What had the focus when the person asked for something that can take a while: what it brings may take the focus from
+  // there only, and only while that has not been used since. Read at once, never after a wait.
+  const chosen = useRef<Element | null>(null); // by the action in hand
+  const panelFrom = useRef<Element | null>(null); // by the side panel, which can be asked for during one
+  const claims = [chosen, panelFrom];
+  const claim = (by: typeof chosen) => { by.current = onScreen(document.activeElement) ? document.activeElement : null; };
 
-  // Whether what a choice opens, and focuses, may still come up. A layer may lie behind it, so not the full rule.
-  const mayOpen = () => {
+  // Whether what was asked for, and takes the focus, may still come up. A layer may lie behind it, so not the full rule.
+  const mayOpen = (from: Element | null) => {
     const a = document.activeElement;
-    return (!onScreen(a) || a === chosen.current) && noDialog();
+    return (!onScreen(a) || a === from) && noDialog();
   };
 
-  // Used since: the choice no longer owns it.
+  // Used since: the request no longer owns it.
   useEffect(() => {
     const used = (e: Event) => {
       const el = e.target as Element;
-      // Not a second press on a button (a double click); not a held key.
-      if (!chosen.current?.contains(el) || (e as KeyboardEvent).repeat || (e.type === 'pointerdown' && !el.closest('input, textarea, [contenteditable="true"]'))) return;
-      chosen.current = null;
+      const { key, repeat } = e as KeyboardEvent;
+      // Pressing a button again (a double click, a second Enter) is not using it; nor is a held key, or Shift or Ctrl alone.
+      if (e.type === 'pointerdown' && !el.closest('input, textarea, [contenteditable="true"]')) return;
+      if (repeat || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock)$/.test(key) || (key === 'Enter' && !el.closest('textarea, [contenteditable="true"]'))) return;
+      for (const by of claims) if (by.current?.contains(el)) by.current = null;
     };
     const types = ['keydown', 'input', 'pointerdown', 'focusin'];
     types.forEach((type) => document.addEventListener(type, used, true));
     return () => types.forEach((type) => document.removeEventListener(type, used, true));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs
   }, []);
-
-  const running = useRef<Promise<void>>(Promise.resolve()); // the action in hand
-  const waiting = useRef<Promise<void>>(Promise.resolve()); // names entered during one
 
   // One action at a time; a failure shows a friendly message and leaves the tree as it was.
   const act = useCallback((fn: () => Promise<void>) => {
     if (busyRef.current) return Promise.resolve();
     busyRef.current = true;
-    chosen.current = onScreen(document.activeElement) ? document.activeElement : null;
+    claim(chosen);
     setBusy(true);
     setError(null);
-    return (running.current = (async () => {
+    return (async () => {
       try {
-        await renaming.current; // tree changes never overlap a title rename
+        await renaming.current; // it starts from the names entered before it; later ones do not wait for it
         await fn();
       } catch (e) {
         setError(friendlyMessage(e));
@@ -200,12 +207,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         // Now, with all the action changed: Back or the trash must find the new item to lock, not the one it replaces.
         flushSync(() => setBusy(false));
       }
-    })());
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `claim` only writes a ref
   }, []);
 
-  const stopForLostTitle = () => {
-    const stop = titleLost.current;
-    titleLost.current = false;
+  // Waits for every name on its way. True, once, when one was refused: its banner is showing.
+  const stopForLostName = async () => {
+    let seen: typeof renaming.current | undefined;
+    while (seen !== renaming.current) await (seen = renaming.current);
+    const stop = lost.current.size > 0;
+    lost.current.clear();
     return stop;
   };
 
@@ -224,12 +235,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   // From what is going away: to the first of these still on screen, otherwise to the text at its cursor.
   const handBack = (gone: Element | null, ...to: (HTMLElement | null)[]) => {
-    const follows = document.activeElement === chosen.current;
+    const follow = claims.filter((by) => by.current && by.current === document.activeElement);
     const el = to.find(onScreen);
     if (el && !el.classList.contains('ProseMirror')) el.focus({ preventScroll: true });
     // Only here does being inside count: what had the focus is going away with its layer.
     else if (el || mayTake(gone?.contains(document.activeElement) ? document.activeElement : gone)) editorRef.current?.focusNow();
-    if (follows) chosen.current = document.activeElement; // the choice goes where its focus went
+    for (const by of follow) by.current = document.activeElement; // the request goes where its focus went
   };
   const toggleDrawer = () => {
     if (drawer && !searchShown) { closeDrawer(); return; }
@@ -248,17 +259,16 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     projectView(pid).then((v) => { if (!panelTouched.current) setDocked(!!v?.panelOpen); }).catch(() => {}); // stays closed
   }, [pid]);
 
-  const setPanel = async (show: boolean) => {
+  // Asked for now, in this layout, whatever is waited for before it can come up.
+  const askPanel = (show = true) => { if (show) claim(panelFrom); return { mode: live.current.mode, tight: live.current.tight }; };
+  const setPanel = async (show: boolean, askedIn = askPanel(show)) => {
     layers.current++;
     panelWanted.current = show;
-    const { mode: askedIn, tight: askedTight } = live.current;
-    const from = document.activeElement;
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
     if (show) await editorRef.current?.flush();
     if (panelWanted.current !== show) return; // changed their mind meanwhile
-    // Another layout, a dialog or the switcher up by now, or (floating, it takes the focus) something else in use: not asked for here.
-    const now = document.activeElement;
-    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight || !noDialog() || (live.current.floats && onScreen(now) && now !== from))) {
+    // Another layout, a dialog or the switcher up by now, or (floating, it takes the focus) something in use: not asked for here.
+    if (show && (live.current.mode !== askedIn.mode || live.current.tight !== askedIn.tight || !(live.current.floats ? mayOpen(panelFrom.current) : noDialog()))) {
       panelWanted.current = live.current.panelShown;
       return;
     }
@@ -341,27 +351,38 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   // A link, in the text or in the preview, shows its item here.
   const showItem = async (id: string) => {
     const from = live.current.openId;
+    const askedIn = askPanel();
     if (!((await editorRef.current?.flush()) ?? true) || live.current.openId !== from) return; // the save warning is showing, or the writer moved on
     setPreview(id);
-    if (!panelWanted.current) await setPanel(true);
+    if (!panelWanted.current) await setPanel(true, askedIn);
   };
   // The list shows at once, and again when the save has reached the index.
   const closePreview = useCallback(() => { setPreview(null); void editorRef.current?.flush(); }, []);
   const run = (id: string) => runCommand(id).catch((e) => setError(friendlyMessage(e)));
 
-  // The tree is always replaced with what the core says, never patched locally.
-  const refresh = useCallback(async () => {
+  // The tree is always replaced with what the core says, never patched locally. Names are saved during other actions, so
+  // answers can cross: an older tree never replaces a newer one, nor an older title a name taken since it was read.
+  const treeReads = useRef({ asked: 0, shown: 0 });
+  const readTree = useCallback(async () => {
+    const n = ++treeReads.current.asked;
     const next = await projectTree(pid);
-    setTree(next);
+    if (n > treeReads.current.shown) { treeReads.current.shown = n; setTree(next); }
     diskChanged();
+    return next;
+  }, [pid, diskChanged]);
+  const readItem = useCallback((id: string) => { landed.current.delete(id); return readDocument(pid, id); }, [pid]);
+  const showDoc = useCallback((id: string, next: DocumentView) => setDoc({ ...next, title: landed.current.get(id) ?? next.title }), []);
+
+  const refresh = useCallback(async () => {
+    const next = await readTree();
     const { selectedId: sel, openId: open } = live.current;
     if (sel && !find(next, sel)) setSelectedId(null);
     if (open && !find(next, open)) {
       setOpenId(null);
       setDoc(null);
-    } else if (open) setDoc(await readDocument(pid, open)); // titles may have changed
+    } else if (open) showDoc(open, await readItem(open)); // titles may have changed
     setTrashCount(((await listProjectTrash(pid)) ?? []).length);
-  }, [pid, diskChanged]);
+  }, [pid, readTree, readItem, showDoc]);
 
   const onSaveState = useCallback((s: SaveState, e?: unknown) => {
     setSaveState(s);
@@ -376,8 +397,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     if (commitTitle) editorRef.current?.commitTitle();
     for (;;) {
       const seen = renaming.current; // before the wait: a title committed during it means another round
+      if (!((await editorRef.current?.flush()) ?? true)) return false; // first: the text never waits for a name
       await seen;
-      if (!((await editorRef.current?.flush()) ?? true)) return false;
       // Saving a character's names can start a rename, and typing can land while one runs: take it in and go round again.
       // A failed rename has rolled its title back, so it is not sent again.
       if (commitTitle) editorRef.current?.commitTitle();
@@ -385,28 +406,32 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     }
   };
 
-  // Outside `act`, which drops calls while busy: the blur that commits a title is often followed by a click that must land.
+  const forgetLost = (id: string) => { lost.current.delete(id); setRenameErrors((all) => all.filter((e) => e.id !== id)); };
+  // Every name, from the title or the tree, in the order entered. Outside `act`, which drops calls while busy: the blur
+  // that commits a title is often followed by a click that must land. The core does one thing at a time to a project.
   const renameItem = (id: string, title: string) => {
     const before = renaming.current; // one at a time, so the newest job covers them all
+    const mine = { title };
+    asked.current.set(id, mine);
     const job = (async () => {
       if (before) await before; // never rejects: a failed rename does not stop the next
       try {
         await renameNode(pid, id, title);
       } catch (e) {
-        setRenameError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
-        titleLost.current = true;
+        const message = t('editor.renameFailed', { title, reason: friendlyMessage(e) });
+        setRenameErrors((all) => [...all.filter((x) => x.id !== id), { id, message }]);
+        lost.current.add(id);
         throw e;
       }
-      setRenameError(null);
-      titleLost.current = false;
+      forgetLost(id);
+      landed.current.set(id, title);
       setDoc((d) => (d && live.current.openId === id ? { ...d, title } : d));
       try {
-        setTree(await projectTree(pid));
-        diskChanged();
+        await readTree();
       } catch (e) {
         setError(friendlyMessage(e));
       }
-    })();
+    })().finally(() => { if (asked.current.get(id) === mine) asked.current.delete(id); });
     renaming.current = job.catch(() => {});
     return job;
   };
@@ -462,7 +487,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       return false;
     }
     await closeSnapshot();
-    const next = await readDocument(pid, id);
+    const next = await readItem(id);
     if (!(await leaveDocument())) { setSelectedId(live.current.openId); return false; } // typed while loading
     editorRef.current?.lock(true); // saved for the last time: it takes no typing until the new one replaces it
     setSaveError(null);
@@ -472,13 +497,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     titleFocus.current = focus === 'title' && mayTake(chosen.current) ? id : null;
     jump.current = focus === 'text' ? { place } : null;
     setPreview(null);
-    setDoc(next);
+    showDoc(id, next);
     setRev((r) => r + 1); // reopening the same document remounts a locked or stale editor
     setOpenId(id);
     noteOpened(pid, id).catch(() => {}); // only the order of suggestions depends on it
     live.current.openId = id; // a rename that ends before the next render must not retitle this item
     return true;
-  }, [pid, closeSnapshot]);
+  }, [pid, closeSnapshot, readItem, showDoc]);
 
   useEffect(() => {
     setMode('revise');
@@ -511,7 +536,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }
       await refresh();
       setSelectedId(id);
-      if (mayOpen()) setRenamingId(id); // its box takes the focus
+      if (mayOpen(chosen.current)) setRenamingId(id); // its box takes the focus
     });
     const createItem = (kind: NewKind) => () => act(async () => {
       const { tree: nodes, selectedId: sel, openId: shown } = live.current;
@@ -560,13 +585,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }),
       registerCommand({
         id: 'snapshot.save', label: 'snapshot.save', shortcut: 'Ctrl+Shift+S', enabled: () => !!live.current.openId,
-        run: withDoc(async () => { if (mayOpen()) setNaming(true); }),
+        // At once: what is typed next is the name. The text is saved when the name is given.
+        run: () => { if (!busyRef.current && noDialog()) { setInfo(null); setNaming(true); } },
       }),
       registerCommand({
         id: 'snapshot.list', label: 'snapshot.list', enabled: () => !!live.current.openId,
         run: withDoc(async (id) => {
           const rows = (await listSnapshots(pid, id)) ?? [];
-          if (mayOpen()) setListing(rows);
+          if (mayOpen(chosen.current)) setListing(rows);
+          else setError(t('snapshot.listNotOpened'));
         }),
       }),
       registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
@@ -621,13 +648,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'nav.library', label: 'command.library',
         run: () => act(async () => {
-          if (!(await leaveDocument()) || stopForLostTitle()) return;
+          if (!(await leaveDocument()) || (await stopForLostName())) return;
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
           const wasLocked = editorRef.current?.locked(); // as in project.trash
           editorRef.current?.lock(true);
           try {
             if (!backSnapshotFailed.current && !(await closeSnapshot())) {
               backSnapshotFailed.current = true;
+              if (!wasLocked) editorRef.current?.lock(false);
+              return;
+            }
+            if (await stopForLostName()) { // entered since
               if (!wasLocked) editorRef.current?.lock(false);
               return;
             }
@@ -650,11 +681,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
+    let stuck = false;
     const handleClose = async () => {
       let saved = false;
-      await waiting.current; // a name entered while something loaded
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
-      if (stopForLostTitle()) return; // its banner is showing; closing again quits
+      if (await stopForLostName()) return; // closing again quits
       if (!saved && !quitAnyway.current) {
         quitAnyway.current = true;
         setError(t('editor.closeBlocked'));
@@ -665,6 +696,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         quitAnyway.current = false;
         await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
       }
+      if (await stopForLostName()) { setQuitting(false); return; } // entered since
       try {
         await getCurrentWindow().destroy();
       } catch (e) {
@@ -674,9 +706,18 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     };
     void getCurrentWindow().onCloseRequested(async (event) => {
       event.preventDefault();
-      if (closing.current) return;
+      if (closing.current) {
+        if (stuck) await getCurrentWindow().destroy().catch((e) => setError(friendlyMessage(e)));
+        return;
+      }
       closing.current = true;
-      try { await handleClose(); } finally { closing.current = false; }
+      // Something may never answer, and it can be the save itself: say so, and let the next request quit.
+      const timer = setTimeout(() => { stuck = true; setCloseSlow(true); }, 5000);
+      try { await handleClose(); } finally {
+        clearTimeout(timer);
+        closing.current = stuck = false;
+        setCloseSlow(false);
+      }
     }).then((u) => { if (gone) u(); else off = u; });
     return () => { gone = true; off?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -706,19 +747,24 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setListing(null);
     void act(async () => {
       const id = live.current.openId;
+      landed.current.delete(id ?? '');
       if (!id || !(await leaveDocument())) return;
       const wasLocked = editorRef.current?.locked(); // as in project.trash
       editorRef.current?.lock(true);
+      const name = landed.current.get(id); // entered since: the snapshot's own title must not undo it
       try {
-        await restoreSnapshot(pid, id, snapshot);
+        const restoring = restoreSnapshot(pid, id, snapshot);
+        renaming.current = restoring.catch(() => {}); // it writes a title too, so names wait for it
+        await restoring;
       } catch (e) {
         if (!wasLocked) editorRef.current?.lock(false);
         throw e;
       }
+      if (name !== undefined && !asked.current.has(id)) await renameItem(id, name).catch(() => {});
       // If this read fails the editor stays locked: it still holds the pre-restore text. Reopening reloads it.
-      const next = await readDocument(pid, id);
+      const next = await readItem(id);
       titleFocus.current = null;
-      setDoc(next);
+      showDoc(id, next);
       setRev((r) => r + 1);
       clockRef.current?.snapshotTaken();
       setSaveError(null);
@@ -779,29 +825,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const escTaken = !!(where || moving || naming || listing || kindMenu || switcher);
   const onRename = (id: string, title: string | null) => {
     setRenamingId(null);
-    // An action in hand would refuse it: wait, then look again, for the item may be the open one by then.
-    if (busyRef.current) {
-      waiting.current = waiting.current.then(async () => {
-        while (busyRef.current) await running.current;
-        await saveName(id, title);
-      });
-    } else void saveName(id, title);
-  };
-  const saveName = async (id: string, title: string | null) => {
     const f = find(live.current.tree, id);
-    if (title === null || !title.trim() || !f || title === f.node.title) return;
-    // The open item goes through its title field, so a title following the names sees this one on its way.
+    if (!title?.trim() || !f || title === (asked.current.get(id)?.title ?? f.node.title)) return;
+    // The open item goes through its title field, which shows the newest name and knows what is on its way.
     const shown = editorRef.current;
-    if (id === live.current.openId && shown && !shown.locked()) { shown.renameTitle(title); return; }
-    await act(async () => {
-      try {
-        await renameNode(pid, id, title);
-      } catch (e) {
-        setError(t('editor.renameFailed', { title, reason: friendlyMessage(e) }));
-        return;
-      }
-      await refresh();
-    });
+    if (id === live.current.openId && shown && !shown.locked()) shown.renameTitle(title);
+    else renameItem(id, title).catch(() => {}); // its banner is showing
   };
   const moveTo = (folderId: string) => {
     const id = moving;
@@ -817,8 +846,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const rowNode = switcher && find(tree, switcher.row)?.node;
   const rowTitle = rowNode ? rowNode.title || t('project.untitled') : null;
 
+  const banners = (
+    <>
+      {renameErrors.map((e) => <ErrorBanner key={e.id} message={e.message} onDismiss={() => forgetLost(e.id)} />)}
+      {closeSlow && <ErrorBanner message={t('editor.closeWaiting')} onDismiss={() => setCloseSlow(false)} />}
+    </>
+  );
+
   if (view === 'trash') {
-    return <ProjectTrash project={pid} name={opened.name} onBack={() => { setView('project'); void act(refresh); }} />;
+    return <ProjectTrash project={pid} name={opened.name} banners={banners} onBack={() => { setView('project'); void act(refresh); }} />;
   }
 
   const current = find(tree, moving);
@@ -865,7 +901,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           <button type="button" className="btn" disabled={busy} onClick={() => run('project.newFolder')}><PlusIcon />{t('project.newFolder')}</button>
         </div>
         <div className="project-tree">
-          <Tree nodes={tree} selectedId={selectedId} onSelect={select} onAction={onAction} renamingId={renamingId} onRename={onRename} hidden={navHidden} />
+          <Tree nodes={tree} selectedId={selectedId} onSelect={select} onAction={onAction} renamingId={renamingId} renamingTitle={asked.current.get(renamingId ?? '')?.title} onRename={onRename} hidden={navHidden} />
         </div>
         <div className="project-trash">
           <button type="button" className="trash-link" onClick={() => run('project.showTrash')}>
@@ -930,7 +966,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <div hidden={write}><Notice report={opened.report} /></div>
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {saveError && <ErrorBanner message={saveError} onDismiss={() => setSaveError(null)} />}
-        {renameError && <ErrorBanner message={renameError} onDismiss={() => { setRenameError(null); titleLost.current = false; }} />}
+        {banners}
         {info && <p className="note" aria-live="polite">{info}</p>}
         <div className="project-scroll">
           {!doc && openId && !busy && ( // the re-read after the Trash view failed or was skipped

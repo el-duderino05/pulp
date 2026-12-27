@@ -27,6 +27,7 @@ export default function Tree(p: {
   onSelect: (id: string) => void;
   onAction: (action: TreeAction, id: string) => void;
   renamingId?: string | null;
+  renamingTitle?: string; // a newer name than the tree's, still on its way
   onRename?: (id: string, title: string | null) => void;
   readOnly?: boolean; // no menu, rename, trash or open; navigation and expand/collapse stay
   hidden?: boolean; // out of sight: no menu stays open there, to take an Escape
@@ -180,7 +181,7 @@ export default function Tree(p: {
               {folder && <span aria-hidden="true" className="chev">{collapsed.has(node.id) ? '▸' : '▾'}</span>}
               {missing ? <WarningIcon /> : folder ? <FolderIcon /> : <Icon color={selected ? 'var(--teal)' : 'var(--muted)'} />}
               {renamingId === node.id ? (
-                <RenameInput title={node.title} onDone={(v) => onRename?.(node.id, v)} />
+                <RenameInput title={p.renamingTitle ?? node.title} onDone={(v) => onRename?.(node.id, v)} />
               ) : (
                 missing ? (
                 <span className="tree-title">{t('project.missing')}<span className="tree-why">{t('project.missingWhy')}</span></span>
