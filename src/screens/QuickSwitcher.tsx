@@ -50,7 +50,7 @@ const fitting = <T,>(list: T[], query: string, name: (one: T) => string) =>
 /** Ctrl+O: go to a title or a heading, or with `>` run a command. */
 export default function QuickSwitcher({ commands, items, entries, recent, openId, load, onPick, onCommand, onClose }: Props) {
   const [value, setValue] = useState('');
-  const [lit, setLit] = useState<string | null>(null); // the highlighted row, by what it is: the rows can change under it
+  const [lit, setLit] = useState<string | null>(null); // the row the arrows chose, by what it is; none: the first
   const [loaded, setLoaded] = useState(false);
   const [said, setSaid] = useState(''); // empty at first, or a screen reader would miss the first message
   const list = useRef<HTMLDivElement>(null);
@@ -97,8 +97,6 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
   };
   const rows = found();
   const at = Math.max(0, rows.findIndex((row) => row.key === lit)); // gone: the first
-  const litKey = rows[at]?.key ?? null;
-  useLayoutEffect(() => { if (lit !== litKey) setLit(litKey); });
   const rowId = (i: number) => `${listId}-${i}`;
 
   const none = commanding ? t('switcher.noCommand', { query }) : query ? t('search.none', { query }) : loaded ? t('switcher.noRecent') : '';
@@ -142,12 +140,12 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
         {rows.length === 0 && none && <p className="qs-none" aria-hidden="true">{none}</p>}
         <div ref={list} role="listbox" tabIndex={-1} id={listId} aria-label={recently ? t('switcher.recent') : t('switcher.label')}>
           {rows.map(({ key, Icon, kind, title, on, side, choose }, i) => (
-            <div key={key} id={rowId(i)} role="option" aria-selected={i === at} className="picker-option" onClick={choose}>
+            <div key={key} id={rowId(i)} role="option" aria-selected={i === at} className={on ? 'picker-option qs-wraps' : 'picker-option'} onClick={choose}>
               <Icon />
               {kind && <span className="sr-only">{kind}</span>}
               <span className={on ? 'picker-title qs-on' : 'picker-title'}>
                 <span>{marked(title, fuzzyMatch(query, title)?.marks ?? [])}</span>
-                {on && <> <span className="qs-row">· {on}</span></>}
+                {on && <> <span>·</span> <span className="qs-row">{on}</span></>}
               </span>
               {side && <span className="picker-folder">{side}</span>}
             </div>

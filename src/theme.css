@@ -555,9 +555,11 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .qsw [role="listbox"] { flex: 0 1 auto; min-height: 0; }
 .qsw [role="option"][aria-selected="true"] { outline: 2px solid transparent; outline-offset: -2px; } /* shows in forced colours */
 .qsw mark { background: none; color: inherit; font-weight: 700; text-decoration: underline var(--teal); text-underline-offset: 3px; }
-/* A command and the item it acts on: the item's title is what gives way. */
-.qsw .qs-on { flex: 1; display: flex; gap: 0.3em; white-space: pre; }
-.qsw .qs-row { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A command and the item it acts on: all of the title shows, so two that begin alike are told apart; the rest keeps to the first line. */
+.qsw .qs-wraps { align-items: baseline; padding-block: 8px; }
+.qsw .qs-wraps > svg { align-self: flex-start; margin-top: 1px; }
+.qsw .qs-on { flex: 1; display: flex; align-items: baseline; gap: 0.3em; white-space: pre; }
+.qsw .qs-row { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .qsw .qs-label { padding: 2px 10px 4px; font-size: 12px; color: var(--muted); }
 .qsw .qs-none { padding: 8px 10px; color: var(--muted); }
 

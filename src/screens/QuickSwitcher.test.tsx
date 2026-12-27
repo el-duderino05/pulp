@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { handleShortcut, listCommands, registerCommand, runCommand } from '../app/commands';
@@ -499,21 +500,26 @@ it('a held Enter chooses once and types nothing into the text', async () => {
   expect(fireEvent.keyDown(document.body, { key: 'Enter', repeat: true })).toBe(true); // let go of again
 });
 
-it.each([['stays on the same item', ['d2', 'p1'], 'Vila do Cais'], ['goes to the first row when that item is gone', ['d2', 'n9'], '3 · The night ferry']])(
-  'when the rows change under it, the highlight %s', async (_, later, expected) => {
-    let answer = (_v: unknown) => {};
-    let asked = 0;
-    await start({ project_view: () => (++asked < 3 ? { recent: ['p1', 'd2'], panelOpen: false } : new Promise((done) => { answer = done; })) });
-    await openBox();
-    await waitFor(() => expect(lit()).toContain('Vila do Cais'));
-    key('Escape');
-    await openBox(); // shows what it had, then what has changed since
-    expect(lit()).toContain('Vila do Cais');
-    await waitFor(() => expect(asked).toBeGreaterThan(2));
-    await act(async () => { answer({ recent: later, panelOpen: false }); });
-    await waitFor(() => expect(rows()[0]).toContain('3 · The night ferry'));
-    expect(lit()).toContain(expected);
-  });
+// [name, shown at first, shown after the reload, arrows pressed, highlighted then]
+it.each([
+  ['is on the first row, a newer item too, when none was chosen', ['p1'], ['d2', 'p1'], [], '3 · The night ferry'],
+  ['stays on the chosen item', ['p1'], ['d2', 'p1'], ['ArrowDown'], 'Vila do Cais'],
+  ['goes to the first row when the chosen item is gone', ['p1', 'd2'], ['d2'], ['ArrowDown', 'ArrowUp'], '3 · The night ferry'],
+])('when the rows change under it, the highlight %s', async (_, first, later, arrows, expected) => {
+  let answer = (_v: unknown) => {};
+  let asked = 0;
+  await start({ project_view: () => (++asked < 3 ? { recent: first, panelOpen: false } : new Promise((done) => { answer = done; })) });
+  await openBox();
+  await waitFor(() => expect(lit()).toContain('Vila do Cais'));
+  key('Escape');
+  await openBox(); // shows what it had, then what has changed since
+  for (const arrow of arrows) key(arrow);
+  expect(lit()).toContain('Vila do Cais');
+  await waitFor(() => expect(asked).toBeGreaterThan(2));
+  await act(async () => { answer({ recent: later, panelOpen: false }); });
+  await waitFor(() => expect(rows()[0]).toContain('3 · The night ferry'));
+  expect(lit()).toContain(expected);
+});
 
 it('cuts a long heading between letters, not through one', async () => {
   await start({ project_entries: () => [{ id: 'p1', names: [], headings: [{ text: `${'x'.repeat(199)}😀tail`, nth: 0 }] }] });
@@ -529,4 +535,17 @@ it('calls the Trash view by what it does', async () => {
   type('> trash');
   expect(option(t('command.showTrash'))).toBeTruthy();
   expect(screen.getByRole('button', { name: t('project.trashLink', { n: 0 }), hidden: true })).toBeTruthy();
+});
+
+// No layout in jsdom, so the rules are read: the title of the item a command acts on is never cut short.
+it('lets the named item wrap rather than cutting it', async () => {
+  const css = readFileSync('src/theme.css', 'utf8');
+  const rule = (selector: string) => css.split(/\r?\n/).find((line) => line.startsWith(`${selector} {`)) ?? '';
+  expect(rule('.qsw .qs-row')).toContain('overflow-wrap: anywhere');
+  expect(rule('.qsw .qs-row')).toContain('white-space: normal');
+  expect(rule('.qsw .qs-row')).not.toContain('ellipsis');
+  await start();
+  await openBox();
+  type('> move to trash');
+  expect(within(dialog()).getByRole('option').classList).toContain('qs-wraps');
 });
