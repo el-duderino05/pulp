@@ -376,6 +376,11 @@ input {
 .link-card .link-card-note { margin: 2px 0 10px; font-size: 13px; color: var(--muted); }
 .link-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .link-card .btn { padding: 0 10px; font-size: 13px; }
+/* A phone: the three buttons share one row, and a long label wraps inside its own. */
+@media (max-width: 480px) {
+  .link-card-actions { flex-wrap: nowrap; }
+  .link-card-actions .btn { flex: 1 1 auto; min-width: 0; padding: 4px 6px; white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* What to link to, placed under the words by LinkPicker. */
 .link-target { background: var(--teal-tint); }
@@ -486,7 +491,8 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 @media (pointer: coarse) { .ref-hit { min-height: 44px; } }
 
 /* Search, in the tree's place. Over the page from the left in Write and in a narrow window. */
-.project-nav[hidden], .project-drawer[hidden], .drawer-scrim[hidden], .search-side[hidden] { display: none; }
+.project-side { display: contents; } /* a wrapper only: the tree lays out as if it were not there */
+.project-side[hidden], .project-nav[hidden], .project-drawer[hidden], .drawer-scrim[hidden], .search-side[hidden] { display: none; }
 .project-search { margin-left: auto; flex: none; color: var(--muted); }
 .search-side { flex: none; width: 320px; min-width: 0; }
 .search-over { position: fixed; inset: 0 auto 0 0; z-index: 20; max-width: 100%; box-shadow: var(--shadow-raised); animation: drawer-in var(--slow) var(--ease); }
