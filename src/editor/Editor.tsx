@@ -27,7 +27,7 @@ import { countWords } from './words';
 
 export type EditorHandle = {
   flush(): Promise<boolean>; commitTitle(): void; renameTitle(title: string): void;
-  focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+  focus(): void; focusNow(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
   select(place: Place): boolean; // and moves the focus to the text; false when the place is no longer there
   link(): void; // Ctrl+K
   linksChanged(): void; // items came or went, so other links may be broken now
@@ -142,6 +142,7 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     commitTitle: () => { titleRef.current?.commit(); factsRef.current?.commitDraft(); },
     renameTitle: (title) => titleRef.current?.rename(title),
     focus: () => { editor?.commands.focus(); },
+    focusNow: () => { editor?.view.focus(); }, // at once, with the selection: a command may follow straight away
     select: (place) => {
       if (!editor) return false;
       const { view } = editor;

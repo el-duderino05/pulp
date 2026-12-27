@@ -46,5 +46,5 @@ export function useEntries(project: string, tree: TreeNode[], openId: string | n
   const items = useMemo(() => linkable(tree), [tree]);
   const find = useCallback((id: string) => items.get(id) ?? null, [items]);
   const choices = useCallback((query: string) => rank(items, entries, recent.filter((id) => id !== openId), query), [items, entries, recent, openId]);
-  return { entries, load, find, choices };
+  return { entries, items, recent, load, find, choices };
 }

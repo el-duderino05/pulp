@@ -8,7 +8,7 @@ import {
   renameNode, reorderNode, restoreSnapshot, setPanelOpen, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type Place, type SnapshotRow, type TreeNode,
 } from '../app/core';
-import { noDialog, registerCommand, runCommand, setErrorSink } from '../app/commands';
+import { listCommands, noDialog, registerCommand, runCommand, setErrorSink, type Command } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
 import Editor, { type EditorHandle } from '../editor/Editor';
@@ -29,6 +29,7 @@ import Notice from '../components/Notice';
 import Tree, { type TreeAction } from '../components/Tree';
 import { preselectedKind, targetFolder, type NewKind } from './newItems';
 import ProjectTrash from './ProjectTrash';
+import QuickSwitcher from './QuickSwitcher';
 import SearchPane from './SearchPane';
 import SidePanel from './SidePanel';
 import { useEntries } from './useEntries';
@@ -77,7 +78,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const [selectedId, setSelectedId] = useState<string | null>(opened.firstDocument);
   const [doc, setDoc] = useState<DocumentView | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const { find: findItem, choices, load: loadEntries } = useEntries(pid, tree, openId);
+  const { find: findItem, choices, load: loadEntries, entries, items, recent } = useEntries(pid, tree, openId);
   useEffect(() => { editorRef.current?.linksChanged(); }, [tree]);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
@@ -140,6 +141,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const searchShown = searching && (!overlay || searchUp);
   const searchRef = useRef<HTMLDivElement>(null);
   const searchCame = useRef<HTMLElement | null>(null); // had the focus before search took it
+  // The quick switcher, with what stood when it opened: where the focus goes back to, and what could run.
+  const [switcher, setSwitcher] = useState<{ from: HTMLElement | null; commands: Command[] } | null>(null);
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId, floats });
   live.current = { tree, selectedId, openId, floats };
@@ -253,6 +256,38 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     return () => document.removeEventListener('keydown', key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchShown, overlay, floating, where, moving, naming, listing, renamingId, kindMenu]);
+  const openSwitcher = useRef(() => {});
+  openSwitcher.current = () => {
+    const from = document.activeElement as HTMLElement | null;
+    const inText = !!from?.classList.contains('ProseMirror');
+    const commands = listCommands().filter((c) => c.id !== 'switcher.open'
+      && (!c.enabled || c.enabled())
+      && (c.id !== 'editor.link' || inText)); // Link does nothing unless the cursor is in the text
+    setSwitcher({ from, commands });
+  };
+  const closeSwitcher = () => {
+    const from = switcher?.from;
+    flushSync(() => setSwitcher(null));
+    if (!from?.isConnected || from === document.body || from.classList.contains('ProseMirror')) editorRef.current?.focusNow();
+    else from.focus({ preventScroll: true });
+  };
+  // A choice made while busy would be dropped half way, so the box stays.
+  const switchTo = (id: string, place: Place | null) => {
+    if (busyRef.current) return;
+    closeSwitcher();
+    openAt(id, place, () => { // a failed save leaves what lies over the page as it was
+      setDrawer(false);
+      if (overlay) setSearchUp(false);
+      if (floats && panelWanted.current) void setPanel(false);
+    });
+  };
+  const switchCommand = (id: string) => {
+    if (busyRef.current) return;
+    closeSwitcher();
+    // These leave the cursor in the tree or in the title, so both have to be on screen.
+    if (id.startsWith('project.')) flushSync(() => { setMode('revise'); setSearching(false); if (narrow) setDrawer(true); });
+    run(id);
+  };
   // A link, in the text or in the preview, shows its item here.
   const showItem = async (id: string) => {
     const from = live.current.openId;
@@ -463,8 +498,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       await fn(id);
     });
     const offs = [
+      registerCommand({ id: 'switcher.open', label: 'switcher.label', shortcut: 'Ctrl+O', enabled: noDialog, run: () => openSwitcher.current() }),
       registerCommand({
-        id: 'editor.toggleMode', label: 'editor.mode', shortcut: 'Ctrl+E',
+        id: 'editor.toggleMode', label: 'command.toggleMode', shortcut: 'Ctrl+E',
         run: () => {
           refocus.current = !!document.activeElement?.closest('.editor-body, .side-panel, .search-side'); // never steal focus; panel or search may go
           editorRef.current?.commitTitle(); // Write mode hides the title
@@ -472,7 +508,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         },
       }),
       registerCommand({
-        id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', enabled: () => !!live.current.openId,
+        id: 'panel.toggle', label: 'panel.name', shortcut: 'Ctrl+\\', code: 'Backslash', enabled: () => !!live.current.openId,
         run: () => togglePanel.current(),
       }),
       registerCommand({ id: 'search.open', label: 'search.label', shortcut: 'Ctrl+Shift+F', enabled: noDialog, run: () => openSearch.current() }),
@@ -538,7 +574,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         }),
       }),
       registerCommand({
-        id: 'nav.library', label: 'project.back',
+        id: 'nav.library', label: 'command.library',
         run: () => act(async () => {
           if (!(await leaveDocument()) || stopForLostTitle()) return;
           // Read-only from here, so nothing typed during the close is dropped by the unmount.
@@ -874,6 +910,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           />
         </div>
       </>)}
+      {switcher && (
+        <QuickSwitcher
+          commands={switcher.commands} items={items} entries={entries} recent={recent} openId={openId}
+          load={async () => { await beforeSearch().catch(() => {}); await links.load(); }} // a failed save shows its own banner
+          onPick={switchTo} onCommand={switchCommand} onClose={closeSwitcher}
+        />
+      )}
       {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}
       {moving && current && (

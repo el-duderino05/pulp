@@ -10,7 +10,7 @@ const all = Object.entries(Icons);
 describe('Icons', () => {
   it('exports every icon the screens use', () => {
     expect(all.map(([name]) => name).sort()).toEqual([
-      'ArrowDownIcon', 'ArrowLeftIcon', 'ArrowSquareOutIcon', 'ArrowUpIcon', 'ArrowUpRightIcon', 'BoldIcon', 'BooksIcon', 'CameraIcon', 'CaretDownIcon', 'ClockIcon', 'CloudIcon', 'CubeIcon', 'DocumentIcon', 'EyeIcon', 'FolderIcon', 'GlobeIcon', 'GripIcon', 'HeadingIcon', 'InfoIcon', 'ItalicIcon',
+      'AnyHeadingIcon', 'ArrowDownIcon', 'ArrowLeftIcon', 'ArrowSquareOutIcon', 'ArrowUpIcon', 'ArrowUpRightIcon', 'BoldIcon', 'BooksIcon', 'CameraIcon', 'CaretDownIcon', 'ClockIcon', 'CloudIcon', 'CommandIcon', 'CubeIcon', 'DocumentIcon', 'EyeIcon', 'FolderIcon', 'GlobeIcon', 'GripIcon', 'HeadingIcon', 'InfoIcon', 'ItalicIcon',
       'LinkBreakIcon', 'ListIcon', 'LockIcon', 'MapPinIcon', 'MenuIcon', 'NoteIcon', 'OrderedListIcon', 'PencilIcon', 'PlusIcon', 'SearchIcon', 'SidebarIcon', 'StrikeIcon', 'TaskListIcon', 'TrashIcon',
       'UnderlineIcon', 'UserIcon', 'WarningIcon', 'XIcon',
     ]);
