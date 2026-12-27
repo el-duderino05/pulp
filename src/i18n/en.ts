@@ -179,7 +179,7 @@ export const en = {
   'editor.saved': 'Saved',
   'editor.saving': 'Saving…',
   'editor.unsaved': 'Not saved yet',
-  'editor.closeBlocked': "Your latest changes aren't saved yet. Close again to quit anyway, or wait for Pulp to save them.",
+  'editor.closeBlocked': "Your latest changes aren't saved yet. Wait for Pulp to save them. To quit without them, pause for two seconds, then close again.",
   'editor.closeWaiting': "Pulp is still finishing something and will close when it's done. To quit without waiting, pause for two seconds, then close again. Anything that isn't saved yet will be lost.",
   'editor.words': '{n} words',
   'editor.word': '1 word',

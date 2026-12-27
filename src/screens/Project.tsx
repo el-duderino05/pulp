@@ -60,6 +60,9 @@ const ON_ROW = /^project\.(rename|moveUp|moveDown|moveToFolder|trash)$/;
 
 const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
+// Why the window did not close: something takes long, the text was refused, or a name was (its own banner says so).
+type Warned = 'slow' | 'text' | 'name';
+
 const NARROW = '(max-width: 720px)';
 const TIGHT = '(max-width: 1100px)'; // the tree, the page and the side panel do not fit beside each other
 // False where matchMedia is missing (tests, old webviews).
@@ -136,9 +139,15 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const clockRef = useRef<SnapshotClock | null>(null);
   const focusFirst = useRef(true); // a project's first document takes the cursor
   const jump = useRef<{ place?: Place | null; elsewhere: boolean } | null>(null); // the next item to appear was chosen in the side panel
-  const quitAnyway = useRef(false); // set after a close was blocked by a failed save; the next close quits
-  const closing = useRef(false); // a close request that arrives while another is handled is ignored
-  const [closeSlow, setCloseSlow] = useState(false); // unless that takes long: this says so, and the next one quits
+  const closing = useRef<{ since: number } | null>(null); // the close being handled; any other is over, whatever it still waits for
+  // What closing has warned about. It may be passed only by a request that comes when all of it has been up for two
+  // seconds with no request in between: someone still clicking has not read it.
+  const told = useRef(new Set<Warned>());
+  const toldAt = useRef(0);
+  const [warnings, setWarnings] = useState<Warned[]>([]);
+  const tell = (what: Warned) => { told.current.add(what); toldAt.current = performance.now(); setWarnings([...told.current]); };
+  const untell = (what: Warned) => { if (told.current.delete(what)) setWarnings([...told.current]); };
+  const saveFails = useRef(0);
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
   const [quitting, setQuitting] = useState(false);
   // Search stands in the tree's place. In Write or a narrow window it lies over the page instead, and can be out of
@@ -211,10 +220,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `claim` only writes a ref
   }, []);
 
-  // Waits for every name on its way. True, once, when one was refused: its banner is showing.
-  const stopForLostName = async () => {
+  const namesSettled = async () => {
     let seen: typeof renaming.current | undefined;
     while (seen !== renaming.current) await (seen = renaming.current);
+  };
+  // Waits for every name on its way. True, once, when one was refused: its banner is showing.
+  const stopForLostName = async () => {
+    await namesSettled();
     const stop = lost.current.size > 0;
     lost.current.clear();
     return stop;
@@ -386,8 +398,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   const onSaveState = useCallback((s: SaveState, e?: unknown) => {
     setSaveState(s);
-    if (s === 'failed') setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) }));
-    else if (s === 'saved') { setSaveError(null); quitAnyway.current = false; diskChanged(); }
+    if (s === 'failed') { saveFails.current++; setSaveError(t('editor.saveFailed', { reason: friendlyMessage(e) })); }
+    else if (s === 'saved') { setSaveError(null); untell('text'); diskChanged(); }
   }, [diskChanged]);
 
   // False when the pending save failed: the open document stays so its text is never lost.
@@ -421,6 +433,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         const message = t('editor.renameFailed', { title, reason: friendlyMessage(e) });
         setRenameErrors((all) => [...all.filter((x) => x.id !== id), { id, message }]);
         lost.current.add(id);
+        untell('name'); // closing has not stopped for this one yet
         throw e;
       }
       forgetLost(id);
@@ -684,56 +697,61 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
-    // The next request quits only when the message has been up for two seconds with no request in between: someone still
-    // clicking has not read it. So a request also starts the two seconds again.
-    let shown: number | null = null;
-    const warn = () => { flushSync(() => setCloseSlow(true)); shown = performance.now(); };
-    const handleClose = async () => {
-      let saved = false;
-      try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
-      if (await stopForLostName()) return; // closing again quits
-      if (!saved && !quitAnyway.current) {
-        quitAnyway.current = true;
-        setError(t('editor.closeBlocked'));
+    // A name half entered in the tree is entered, as when its box is left.
+    const enterName = () => document.querySelector<HTMLElement>('.tree-rename')?.blur();
+    const requested = async () => {
+      const now = performance.now();
+      const calm = told.current.size > 0 && now - toldAt.current >= 2000;
+      toldAt.current = now;
+      const passed = (what: Warned) => calm && told.current.has(what); // asked late: a save, a refusal or a dismissal ends it
+      const takeOver = !!closing.current && passed('slow');
+      if (closing.current && !takeOver) {
+        if (now - closing.current.since >= 5000 && !told.current.has('slow')) tell('slow'); // it was dismissed
         return;
       }
+      const mine = (closing.current = { since: now });
+      const over = () => closing.current !== mine; // a later request took this one's place, or ended it
+      // Something may never answer, and it can be the save itself: say so, and let a later request quit.
+      const timer = setTimeout(() => tell('slow'), 5000);
+      const end = (stop?: Warned) => {
+        clearTimeout(timer);
+        closing.current = null;
+        untell('slow');
+        if (stop) { tell(stop); setQuitting(false); }
+      };
+
+      if (takeOver) flushSync(() => setQuitting(true)); // or what is typed during its one second would be lost
+      enterName();
+      const fails = saveFails.current;
+      const saving = leaveDocument().catch(() => false);
+      // What was written since goes first, but the save may be what is stuck. One refused in that second is being tried again.
+      const saved = await (takeOver
+        ? Promise.race([saving, new Promise<boolean>((done) => setTimeout(() => done(saveFails.current === fails), 1000))])
+        : saving);
+      if (over()) return;
+      if (!saved && !passed('text')) { end('text'); return; }
+      if (lost.current.size && !passed('name')) { end('name'); return; }
       flushSync(() => setQuitting(true)); // before any wait, so nothing is typed after the last save check
-      if (saved) {
-        quitAnyway.current = false;
+      if (saved && !takeOver) { // the rest can hang too, and a request that takes over has waited enough
         await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
+        if (over()) return;
+        enterName();
+        await namesSettled();
+        if (over()) return;
+        if (lost.current.size && !passed('name')) { end('name'); return; } // entered since
       }
-      if (await stopForLostName()) { setQuitting(false); return; } // entered since
       try {
         await getCurrentWindow().destroy();
       } catch (e) {
+        if (over()) return;
         setQuitting(false);
         setError(friendlyMessage(e));
       }
+      if (!over()) end();
     };
-    void getCurrentWindow().onCloseRequested(async (event) => {
+    void getCurrentWindow().onCloseRequested((event) => {
       event.preventDefault();
-      if (closing.current) {
-        if (shown === null) return;
-        const read = performance.now() - shown >= 2000;
-        warn();
-        if (!read) return;
-        // What was written since goes first, but the save may be what is stuck.
-        const again = quitAnyway.current;
-        const saved = await Promise.race([leaveDocument().catch(() => false), new Promise((done) => setTimeout(done, 1000))]);
-        if (!closing.current) return; // it ended meanwhile, and the window stayed for a reason that is showing
-        if (saved === false && !again) { quitAnyway.current = true; setError(t('editor.closeBlocked')); return; }
-        await getCurrentWindow().destroy().catch((e) => setError(friendlyMessage(e)));
-        return;
-      }
-      closing.current = true;
-      // Something may never answer, and it can be the save itself: say so, and let a later request quit.
-      const timer = setTimeout(warn, 5000);
-      try { await handleClose(); } finally {
-        clearTimeout(timer);
-        closing.current = false;
-        shown = null;
-        setCloseSlow(false);
-      }
+      return requested();
     }).then((u) => { if (gone) u(); else off = u; });
     return () => { gone = true; off?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -870,7 +888,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const banners = (
     <>
       {renameErrors.map((e) => <ErrorBanner key={e.id} message={e.message} onDismiss={() => forgetLost(e.id)} />)}
-      {closeSlow && <ErrorBanner message={t('editor.closeWaiting')} onDismiss={() => setCloseSlow(false)} />}
+      {warnings.includes('text') && <ErrorBanner message={t('editor.closeBlocked')} onDismiss={() => untell('text')} />}
+      {warnings.includes('slow') && <ErrorBanner message={t('editor.closeWaiting')} onDismiss={() => untell('slow')} />}
     </>
   );
 

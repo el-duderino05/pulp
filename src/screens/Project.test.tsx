@@ -656,6 +656,12 @@ const closeWindow = async () => {
   await act(async () => { await win.handler!({ preventDefault }); });
   return preventDefault;
 };
+// The message has been up for two seconds by the time `then` asks.
+const calmly = async <T,>(then: () => Promise<T>) => {
+  const now = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + 2000);
+  try { return await then(); } finally { clock.mockRestore(); }
+};
 
 it('close with a failing save is blocked once', async () => {
   const calls = mock({ save_document: () => { throw { code: 'Locked', detail: '' }; } });
@@ -666,7 +672,7 @@ it('close with a failing save is blocked once', async () => {
   expect((await closeWindow())).toHaveBeenCalled();
   expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
   expect(win.destroy).not.toHaveBeenCalled();
-  await closeWindow();
+  await calmly(closeWindow);
   expect(win.destroy).toHaveBeenCalledTimes(1);
   expect(sent(calls, 'close_project')).toEqual([]);
 });
@@ -792,7 +798,7 @@ it('two close requests during one failing save are blocked; a later one quits', 
   expect(preventDefault).toHaveBeenCalledTimes(2);
   expect(win.destroy).not.toHaveBeenCalled();
   expect(screen.getAllByRole('alert').map((a) => a.textContent).join()).toContain(t('editor.closeBlocked'));
-  await closeWindow();
+  await calmly(closeWindow);
   expect(win.destroy).toHaveBeenCalledTimes(1);
 });
 
@@ -1264,7 +1270,7 @@ it('closing the window stops once when a title rename failed', async () => {
   await act(async () => { await win.handler!({ preventDefault: () => {} }); });
   expect(screen.getByRole('alert')).toBeTruthy();
   expect(win.destroy).not.toHaveBeenCalled();
-  await act(async () => { await win.handler!({ preventDefault: () => {} }); });
+  await calmly(closeWindow);
   expect(win.destroy).toHaveBeenCalled();
 });
 
@@ -1945,7 +1951,7 @@ it('quitting anyway after a failed save takes no more typing, and gives the item
   await user.type(field('Occupation'), 'Keeper');
   await flushByClosing();
   expect(typable()).toEqual(ALL_OPEN);
-  const { closing } = await startClose();
+  const { closing } = await calmly(startClose);
   expect(win.destroy).toHaveBeenCalledTimes(1);
   expect(typable()).toEqual(ALL_LOCKED);
   await act(async () => { destroy.fail(); await closing; });
@@ -3930,7 +3936,7 @@ describe('Write, narrow windows and phones', () => {
     await act(close);
     expect(win.destroy).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('Harbour');
-    await act(close);
+    await calmly(() => act(close));
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 
@@ -4095,6 +4101,315 @@ describe('Write, narrow windows and phones', () => {
     await act(async () => { void close(); });
     await c.until(8000);
     expect(renamed(c.calls)).toEqual(['Harbour']);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  // --- One rule: a warning is passed only when it has been up for two seconds with no close request in between ---
+
+  const LOCKED = { code: 'Locked', detail: '' };
+  const refuse = () => Promise.reject(LOCKED);
+  const alerts = () => screen.queryAllByRole('alert').map((a) => a.textContent);
+  const ask = (ms = 0) => act(async () => { void close(); await vi.advanceTimersByTimeAsync(ms); });
+  const write = async (text: string) => { act(() => { bodyBox().querySelector('p')!.textContent = text; }); await pass(0); };
+  const writable = () => bodyBox().getAttribute('contenteditable') === 'true';
+  const dismiss = (text: string) => fireEvent.click(within(screen.getByText(text).closest('.banner-error') as HTMLElement).getByRole('button'));
+
+  it('a stuck name that is saved after the text was refused leaves the window open, and the item writable', async () => {
+    const renames = heldRenames();
+    const { user } = await setup({ rename_node: renames.rename_node, save_document: refuse });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(7000);
+    await write('Written since');
+    await ask(1000);
+    expect(alerts()).toContain(t('editor.closeBlocked'));
+    expect(alerts()).not.toContain(t('editor.closeWaiting'));
+    expect(writable()).toBe(true);
+    await act(async () => { renames.jobs[0].ok(); });
+    await pass(1000);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(writable()).toBe(true);
+  });
+
+  it('a stuck save that is refused after a refused name stopped the close changes nothing', async () => {
+    let fail!: () => void;
+    const { user } = await setup({ rename_node: refuse, save_document: () => new Promise((_, no) => { fail = () => no(LOCKED); }) });
+    await user.type(bodyBox(), '!');
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(7000);
+    await ask(1000);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).toEqual([expect.stringContaining('Harbour')]);
+    expect(writable()).toBe(true);
+    await act(async () => { fail(); });
+    await pass(0);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).not.toContain(t('editor.closeBlocked'));
+    expect(writable()).toBe(true);
+  });
+
+  it('a calm request never quits while a newer one is still saving', async () => {
+    const c = await clicking(7500, [0, 7200, 7600], true);
+    await c.until(14000);
+    expect(win.destroy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['save', { save_document: refuse }],
+    ['name', { rename_node: refuse }],
+  ])('after a refused %s, quick closes stay and each starts the two seconds again; a calm one quits', async (what, over) => {
+    const { user } = await setup(over);
+    if (what === 'save') await user.type(bodyBox(), '!');
+    else await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await ask();
+    await pass(1500);
+    await ask();
+    await pass(1900);
+    await ask();
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts().includes(t('editor.closeBlocked'))).toBe(what === 'save');
+    await pass(2000);
+    await ask();
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('refused text and a refused name together do not hold the window for ever', async () => {
+    const { user } = await setup({ save_document: refuse, rename_node: refuse });
+    await user.type(bodyBox(), '!');
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    for (let i = 0; i < 2; i++) { await pass(2000); await ask(); }
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name refused during a calm close is news, and stops it', async () => {
+    const { user } = await setup({ rename_node: refuse });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(2000);
+    fireEvent.change(titleField(), { target: { value: 'Storm' } });
+    await ask();
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts().join()).toContain('Storm');
+  });
+
+  it('a calm request does not cut short the save of a close that has not said it is slow', async () => {
+    let refused = true;
+    const { user } = await setup({ save_document: () => (refused ? refuse() : new Promise(() => {})) });
+    await user.type(bodyBox(), '!');
+    slowClock();
+    await ask();
+    refused = false;
+    await pass(2000);
+    await ask();
+    await pass(2500);
+    await ask(1000);
+    expect(win.destroy).not.toHaveBeenCalled();
+  });
+
+  it('the message goes when the save succeeds, and the next refusal is news again', async () => {
+    let refused = true;
+    const { user } = await setup({ save_document: () => (refused ? refuse() : null) });
+    await user.type(bodyBox(), '!');
+    slowClock();
+    await ask();
+    expect(alerts()).toContain(t('editor.closeBlocked'));
+    refused = false;
+    await pass(5100); // tried again
+    expect(alerts()).toEqual([]);
+    refused = true;
+    await write('Written since');
+    await ask();
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).toContain(t('editor.closeBlocked'));
+  });
+
+  it('dismissing the message forgets it: the next close warns again', async () => {
+    const { user } = await setup({ save_document: refuse });
+    await user.type(bodyBox(), '!');
+    slowClock();
+    await ask();
+    await pass(2000);
+    dismiss(t('editor.closeBlocked'));
+    expect(alerts()).not.toContain(t('editor.closeBlocked'));
+    await ask();
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).toContain(t('editor.closeBlocked'));
+  });
+
+  it('dismissing a refused name lets the next close go', async () => {
+    const { user } = await setup({ rename_node: refuse });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    fireEvent.click(within(screen.getByRole('alert').closest('.banner-error') as HTMLElement).getByRole('button'));
+    await act(close);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('dismissing the message of a close that is still held shows it again at the next request', async () => {
+    const { user } = await setup({ rename_node: () => new Promise(() => {}) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(7000);
+    dismiss(t('editor.closeWaiting'));
+    await ask(1000);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).toEqual([t('editor.closeWaiting')]);
+    await pass(2000);
+    await ask(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('text saved while a name is stuck leaves the message up, and a calm close quits', async () => {
+    const { calls, user } = await setup({ rename_node: () => new Promise(() => {}) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(5000);
+    await write('Written since');
+    await pass(2100);
+    expect(sent(calls, 'save_document')).toHaveLength(1);
+    expect(alerts()).toEqual([t('editor.closeWaiting')]);
+    await ask(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a calm close after a refused name still waits for a slow save', async () => {
+    let saved = false;
+    let kept = false;
+    const { user } = await setup({ rename_node: refuse, save_document: () => new Promise<null>((done) => { setTimeout(() => { saved = true; done(null); }, 4000); }) });
+    win.destroy.mockImplementation(async () => { kept = saved; });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(1900);
+    await write('Written since');
+    await pass(100);
+    await ask(3900);
+    expect(win.destroy).not.toHaveBeenCalled();
+    await pass(200);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(kept).toBe(true);
+  });
+
+  it('the item takes no typing while a calm request over a stuck step quits, and does again if the window stays', async () => {
+    const destroy = heldDestroy();
+    const { user } = await setup({ rename_node: () => new Promise(() => {}) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(7000);
+    expect(writable()).toBe(true);
+    await ask();
+    expect(writable()).toBe(false); // from the start of its one second
+    await pass(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(writable()).toBe(false);
+    await act(async () => { destroy.fail(); });
+    expect(writable()).toBe(true);
+    expect(alerts()).toEqual([t('error.Locked')]);
+  });
+
+  it('a close still held by its snapshot is over once a later one was stopped by a refused name', async () => {
+    const snap = gated('take_snapshot');
+    const { user } = await setup({ ...snap.over, rename_node: refuse });
+    await user.type(bodyBox(), '!');
+    snap.hold();
+    slowClock();
+    await ask();
+    fireEvent.keyDown(item('Chapter 2'), { key: 'F2' });
+    fireEvent.change(boxFor('Chapter 2')!, { target: { value: 'Harbour' } });
+    await pass(7000);
+    await ask(1000);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(writable()).toBe(true);
+    dismiss(screen.getByRole('alert').textContent!);
+    fireEvent.keyDown(item('Chapter 2'), { key: 'F2' });
+    await snap.release();
+    await pass(0);
+    expect(boxFor('Chapter 2')).not.toBeNull(); // nor is the name being typed now entered for the writer
+    fireEvent.keyDown(boxFor('Chapter 2')!, { key: 'Escape' });
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(writable()).toBe(true);
+  });
+
+  it('a close still held by a name is over once a later one could not close the window', async () => {
+    const snap = gated('take_snapshot');
+    const renames = heldRenames();
+    const { user } = await setup({ ...snap.over, rename_node: renames.rename_node });
+    win.destroy.mockImplementation(refuse);
+    await user.type(bodyBox(), '!');
+    snap.hold();
+    slowClock();
+    await ask();
+    fireEvent.keyDown(item('Chapter 2'), { key: 'F2' });
+    fireEvent.change(boxFor('Chapter 2')!, { target: { value: 'Harbour' } });
+    await snap.release();
+    await pass(7000);
+    await ask(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(alerts()).toEqual([t('error.Locked')]);
+    await act(async () => { renames.jobs[0].ok(); });
+    await pass(0);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(writable()).toBe(true);
+  });
+
+  it('a window that refuses an old close late does not open the item to typing under a newer one', async () => {
+    const destroy = heldDestroy();
+    await setup();
+    slowClock();
+    await ask();
+    await pass(7000);
+    const first = destroy.fail;
+    await ask(500);
+    await act(async () => { first(); });
+    expect(writable()).toBe(false);
+    expect(alerts()).not.toContain(t('error.Locked'));
+  });
+
+  it('an old close that is answered late does not stop a newer one', async () => {
+    let first: (() => void) | undefined;
+    win.destroy.mockImplementation(() => new Promise<void>((done) => { first ??= done; }));
+    await setup({ rename_node: () => new Promise(() => {}) });
+    slowClock();
+    await ask();
+    fireEvent.keyDown(item('Chapter 2'), { key: 'F2' });
+    fireEvent.change(boxFor('Chapter 2')!, { target: { value: 'Harbour' } });
+    await pass(7000);
+    await ask(500);
+    expect(win.destroy).toHaveBeenCalledTimes(1); // the newer one waits for the name
+    await act(async () => { first!(); });
+    await pass(500);
+    expect(win.destroy).toHaveBeenCalledTimes(2);
+  });
+
+  it('a name half entered in the tree is sent by the close', async () => {
+    const { calls, user } = await setup();
+    await rename(user, 'Chapter 2', 'Harbour');
+    await act(close);
+    expect(renamed(calls)).toEqual(['Harbour']);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name half entered during the closing snapshot is sent before the window goes', async () => {
+    const snap = gated('take_snapshot');
+    const { calls, user } = await setup(snap.over);
+    await user.type(bodyBox(), '!');
+    snap.hold();
+    let closed!: Promise<void>;
+    await act(async () => { closed = close(); });
+    await rename(user, 'Chapter 2', 'Harbour');
+    await snap.release();
+    await act(() => closed);
+    expect(renamed(calls)).toEqual(['Harbour']);
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 
