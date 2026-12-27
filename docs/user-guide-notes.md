@@ -93,7 +93,7 @@ Click a link to see where it leads and what you can do with it:
 - **Change** lets you choose somewhere else for it to lead.
 - **Unlink** removes the link and keeps the words.
 
-To follow a link straight away, hold **Ctrl** and click it, or press **Ctrl+Enter** with the cursor in it. From the keyboard, **Ctrl+K** with the cursor in a link shows the same buttons. Tab moves between them and Escape goes back to the text.
+To follow a link straight away, hold **Ctrl** and click it, or press **Ctrl+Enter** with the cursor in it. In a checklist too, Ctrl+Enter in a link follows the link and doesn't tick the box. From the keyboard, **Ctrl+K** with the cursor in a link shows the same buttons. Tab moves between them and Escape goes back to the text.
 
 ### When a link leads nowhere
 
@@ -101,7 +101,7 @@ A link with a dashed line under it and a broken-link icon has lost its item, whi
 
 ### The side panel
 
-The side panel shows every place that links to the page you have open. It is called **Links here**, or **Mentioned in** for a profile. Open and close it with the button at the top right or **Ctrl+\\**.
+The side panel shows every place that links to the page you have open. It is called **Links here**, or **Mentioned in** for a profile. Open and close it with the button at the top right or **Ctrl+\\**. **Write** hides the button, so use the keys there.
 
 - Click a sentence to go to that place.
 - When you follow a link, the panel shows that item for you to read. **Open** opens it for editing. The arrow at the top goes back to the list.
@@ -110,7 +110,7 @@ In **Revise**, in a wide window, the panel stays beside your text, and Pulp reme
 
 ### Searching the project
 
-Click the magnifying glass beside the project's name, or press **Ctrl+Shift+F**. The results take the place of the project tree.
+Click the magnifying glass beside the project's name, or press **Ctrl+Shift+F**. The results take the place of the project tree. **Write** hides the magnifying glass, so use the keys there.
 
 - Search looks in titles, names, profile details, headings and text. Capital letters and accents make no difference, and part of a word is enough.
 - With several words, Pulp finds the items that contain all of them, in any order.
