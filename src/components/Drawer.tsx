@@ -12,7 +12,7 @@ type Props = {
   className: string;
   blocked: boolean; // something on top takes Escape first
   onClose: () => void;
-  back?: () => void; // hands the focus on when this goes away still holding it
+  back?: (gone: Element | null) => void; // hands the focus on when this goes away still holding it
   children: ReactNode;
 };
 
@@ -26,11 +26,11 @@ export default function Drawer({ ref, over, hidden = false, scrim, role, label, 
   const handOn = useRef(back);
   handOn.current = back;
   const wasOver = useRef(over); // a column that was never over the page is no layer: the focus stays where it is
-  useLayoutEffect(() => { if (hidden && (over || wasOver.current) && ref.current?.contains(document.activeElement)) handOn.current?.(); }, [hidden, over, ref]);
+  useLayoutEffect(() => { if (hidden && (over || wasOver.current) && ref.current?.contains(document.activeElement)) handOn.current?.(ref.current); }, [hidden, over, ref]);
   useLayoutEffect(() => { wasOver.current = over; });
   useLayoutEffect(() => {
     const el = ref.current;
-    return () => { if (el?.contains(document.activeElement)) handOn.current?.(); };
+    return () => { if (el?.contains(document.activeElement)) handOn.current?.(el); };
   }, [ref]);
   useEffect(() => {
     if (!up || blocked) return;

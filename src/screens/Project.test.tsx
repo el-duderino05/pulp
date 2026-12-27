@@ -3243,4 +3243,168 @@ describe('Write, narrow windows and phones', () => {
     fireEvent.keyDown(searchBox(), { key: 'Escape', keyCode: 229 });
     expect(searchLayer()).toBeTruthy();
   });
+
+  const chooseBySwitcher = async (user: ReturnType<typeof userEvent.setup>) => {
+    await act(() => runCommand('switcher.open'));
+    await user.type(screen.getByRole('combobox'), 'Chapter 2');
+    await user.keyboard('{Enter}');
+  };
+  const dialog = async () => { await act(() => runCommand('project.moveToFolder')); };
+  const inDialog = () => screen.queryByRole('dialog', { name: t('move.title') });
+
+  it.each<[string, string[], boolean]>([
+    ['Revise', [], false], ['Write', [], true], ['a narrow window', [NARROW_Q, TIGHT_Q], false], ['narrow Write', [NARROW_Q, TIGHT_Q], true],
+  ])('in %s an item chosen with nothing done meanwhile gets the cursor, however late it loads', async (_, queries, write) => {
+    widths(...queries);
+    const slow = held('d2');
+    mock({ read_document: slow.read_document, links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    if (write) await act(() => runCommand('editor.toggleMode'));
+    act(() => bodyBox().focus());
+    await chooseBySwitcher(user);
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(bodyBox());
+  });
+
+  it.each<[string, string[], boolean, (user: ReturnType<typeof userEvent.setup>) => Promise<unknown>, () => HTMLElement | null]>([
+    ['search', [], true, openers.search, layer.search],
+    ['search', [NARROW_Q, TIGHT_Q], false, openers.search, layer.search],
+    ['the panel', [], true, openers.panel, sidePanel],
+    ['the panel', [NARROW_Q, TIGHT_Q], false, openers.panel, sidePanel],
+    ['the tree drawer', [NARROW_Q, TIGHT_Q], false, openers.tree, treeDrawer],
+    ['a dialog', [], true, dialog, inDialog],
+  ])('an item that loads late leaves %s its focus (%s, Write: %s)', async (_, queries, write, openIt, up) => {
+    widths(...queries);
+    const slow = held('d2');
+    mock({ read_document: slow.read_document, links_to: () => [], search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    if (write) await act(() => runCommand('editor.toggleMode'));
+    act(() => bodyBox().focus());
+    await chooseBySwitcher(user);
+    await openIt(user);
+    await frames();
+    const held2 = document.activeElement;
+    expect(up()?.contains(held2)).toBe(true);
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(up()?.contains(document.activeElement)).toBe(true);
+    await user.keyboard('storm');
+    expect(chapter()).toBe('Body of d2');
+  });
+
+  it.each<[string, () => Promise<unknown>, () => HTMLElement | null]>([
+    ['a dialog', dialog, inDialog],
+    ['the switcher', () => act(() => runCommand('switcher.open')), () => screen.queryByRole('dialog', { name: t('switcher.label') })],
+  ])('a panel still waiting for the save does not come up over %s', async (_, openIt, up) => {
+    widths(TIGHT_Q);
+    let saved!: () => void;
+    const gate = new Promise<void>((done) => { saved = done; });
+    mock({ ...noPanel, save_document: async () => { await gate; return null; } });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.type(bodyBox(), '!');
+    await act(() => runCommand('panel.toggle'));
+    await openIt();
+    await act(async () => saved());
+    await frames();
+    expect(sidePanel()).toBeNull();
+    expect(up()?.contains(document.activeElement)).toBe(true);
+    await user.keyboard('{Escape}');
+    expect(up()).toBeNull();
+  });
+
+  it('narrowing with the focus in the docked tree gives it to the tree button', async () => {
+    const resize = widths();
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.click(item('Chapter 1'));
+    await frames();
+    act(() => item('Chapter 1').focus());
+    await resize(NARROW_Q, TIGHT_Q);
+    await frames();
+    expect(document.activeElement).toBe(barButton(t('project.showTree')));
+    await user.keyboard('storm');
+    expect(chapter()).toBe('Body of d1');
+  });
+
+  it('narrowing with a rename box open keeps the typed name and leaves the chapter alone', async () => {
+    const resize = widths();
+    const calls = mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    act(() => item('Chapter 2').focus());
+    await user.keyboard('{F2}');
+    await user.keyboard('Ne');
+    await resize(NARROW_Q, TIGHT_Q);
+    await frames();
+    expect(document.activeElement).toBe(barButton(t('project.showTree')));
+    await user.keyboard('storm');
+    expect(chapter()).toBe('Body of d1');
+    expect(sent(calls, 'rename_node').map((c) => c.args.title)).toEqual(['Ne']);
+  });
+
+  it('a rename box left for the text does not call the focus back', async () => {
+    mock();
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    act(() => item('Chapter 2').focus());
+    await user.keyboard('{F2}');
+    const text = () => document.querySelector<HTMLElement>('.ProseMirror')!;
+    await act(async () => text().focus());
+    await frames();
+    expect(document.querySelector('.tree-rename')).toBeNull();
+    expect(document.activeElement).toBe(text());
+  });
+
+  it('the title of a new note that loads late does not take the focus from search', async () => {
+    widths(NARROW_Q, TIGHT_Q);
+    const slow = held('new1');
+    mock({ read_document: slow.read_document, create_note: () => 'new1' });
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(async () => { void runCommand('project.newNote'); });
+    await openers.search();
+    await slow.release();
+    await shown('Title new1');
+    await frames();
+    expect(layer.search()?.contains(document.activeElement)).toBe(true);
+  });
+
+  it('closing the switcher with nowhere to go back to leaves the text behind search alone', async () => {
+    mock({ search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    await act(() => runCommand('search.open'));
+    act(() => searchBox().blur());
+    await act(() => runCommand('switcher.open'));
+    await user.keyboard('{Escape}');
+    await frames();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('Open in a docked preview puts the cursor in the text', async () => {
+    mock({ read_document: readLinked, links_to: () => [], project_view: () => ({ panelOpen: true, recent: [] }) }, linkTree);
+    const user = userEvent.setup();
+    render(<Project opened={opened({ tree: linkTree() })} onBack={vi.fn()} />);
+    await screen.findByText('Tomás');
+    await act(async () => { fireEvent.click(links()[0], { ctrlKey: true }); });
+    await user.click(await screen.findByRole('button', { name: t('panel.open') }));
+    await shown(`Title ${TOMAS}`);
+    await frames();
+    expect(document.activeElement).toBe(bodyBox());
+  });
 });

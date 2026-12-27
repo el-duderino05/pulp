@@ -8,6 +8,7 @@ import {
   renameNode, reorderNode, restoreSnapshot, setPanelOpen, takeSnapshot, trashNode,
   type DocumentView, type OpenedProject, type Place, type SnapshotRow, type TreeNode,
 } from '../app/core';
+import { mayTake, onScreen } from '../app/focus';
 import { listCommands, noDialog, registerCommand, runCommand, setErrorSink, type Command } from '../app/commands';
 import { friendlyMessage } from '../app/errors';
 import ErrorBanner from '../components/ErrorBanner';
@@ -58,10 +59,6 @@ const makeItem = (project: string, folder: string, title: string, kind: NewKind)
 const ON_ROW = /^project\.(rename|moveUp|moveDown|moveToFolder|trash)$/;
 
 const PROFILE_KINDS = ['character', 'place', 'item'] as const;
-
-// Can take the focus back: still on the page, and not in something put out of sight.
-const usable = (el: HTMLElement | null | undefined): el is HTMLElement =>
-  !!el && el !== document.body && el.isConnected && !el.closest('[hidden]');
 
 const NARROW = '(max-width: 720px)';
 const TIGHT = '(max-width: 1100px)'; // the tree, the page and the side panel do not fit beside each other
@@ -132,7 +129,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const drawerBtn = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLDivElement>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
-  const refocus = useRef(false);
+  const refocus = useRef<Element | null>(null);
   const [rev, setRev] = useState(0); // a restore remounts the editor with the restored text
   const clockRef = useRef<SnapshotClock | null>(null);
   const focusFirst = useRef(true); // a project's first document takes the cursor
@@ -160,10 +157,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const live = useRef({ tree, selectedId, openId, floats, mode, tight, panelShown });
   live.current = { tree, selectedId, openId, floats, mode, tight, panelShown };
 
+  // What had the focus when the person last chose something to do: what it brings may take the focus from there only.
+  const chosen = useRef<Element | null>(null);
+
   // One action at a time; a failure shows a friendly message and leaves the tree as it was.
   const act = useCallback(async (fn: () => Promise<void>) => {
     if (busyRef.current) return;
     busyRef.current = true;
+    chosen.current = onScreen(document.activeElement) ? document.activeElement : null;
     setBusy(true);
     setError(null);
     try {
@@ -197,11 +198,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', away); };
   }, [where]);
 
-  // To the first of these still on screen, otherwise to the text at its cursor.
-  const handBack = (...to: (HTMLElement | null)[]) => {
-    const el = to.find(usable);
-    if (!el || el.classList.contains('ProseMirror')) editorRef.current?.focusNow();
-    else el.focus({ preventScroll: true });
+  // From what is going away: to the first of these still on screen, otherwise to the text at its cursor.
+  const handBack = (gone: Element | null, ...to: (HTMLElement | null)[]) => {
+    const follows = document.activeElement === chosen.current;
+    const el = to.find(onScreen);
+    if (el && !el.classList.contains('ProseMirror')) el.focus({ preventScroll: true });
+    else if (el || mayTake(gone)) editorRef.current?.focusNow();
+    if (follows) chosen.current = document.activeElement; // the choice goes where its focus went
   };
   const toggleDrawer = () => {
     if (drawer && !searchShown) { closeDrawer(); return; }
@@ -227,7 +230,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
     if (show) await editorRef.current?.flush();
     if (panelWanted.current !== show) return; // changed their mind meanwhile
-    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight)) { // another layout: not asked for here
+    // Another layout, or a dialog or the switcher up by now: not asked for here.
+    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight || !noDialog())) {
       panelWanted.current = live.current.panelShown;
       return;
     }
@@ -262,10 +266,11 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   };
   const closeSearch = () => {
     const a = document.activeElement as HTMLElement | null;
-    const had = a === document.body || !!searchRef.current?.contains(a);
+    const box = searchRef.current;
+    const had = a === document.body || !!box?.contains(a);
     layers.current++;
     flushSync(() => setSearching(false));
-    if (had) handBack(searchCame.current);
+    if (had) handBack(box, searchCame.current);
   };
   useEffect(() => { setSearchUp(false); }, [mode, narrow]);
   const openSwitcher = useRef(() => {});
@@ -282,8 +287,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const closeSwitcher = () => {
     const from = switcher?.from;
     flushSync(() => setSwitcher(null));
-    if (!usable(from) || from.classList.contains('ProseMirror')) editorRef.current?.focusNow();
-    else from.focus({ preventScroll: true });
+    handBack(null, from ?? null);
   };
   // A choice made while busy would be dropped half way, so the box stays.
   const switchTo = (id: string, place: Place | null) => {
@@ -438,7 +442,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     setSaveState('saved');
     setInfo(null);
     backSnapshotFailed.current = false;
-    titleFocus.current = focus === 'title' ? id : null;
+    titleFocus.current = focus === 'title' && mayTake(chosen.current) ? id : null;
     jump.current = focus === 'text' ? { place } : null;
     setPreview(null);
     setDoc(next);
@@ -513,7 +517,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       registerCommand({
         id: 'editor.toggleMode', label: 'command.toggleMode', shortcut: 'Ctrl+E',
         run: () => {
-          refocus.current = !!document.activeElement?.closest('.editor-body, .side-panel, .search-side'); // never steal focus; panel or search may go
+          refocus.current = document.activeElement?.closest('.editor-body, .side-panel, .search-side') ? document.activeElement : null; // never steal focus; panel or search may go
           editorRef.current?.commitTitle(); // Write mode hides the title
           setMode((m) => (m === 'write' ? 'revise' : 'write'));
         },
@@ -647,11 +651,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
+    const was = refocus.current;
+    if (!was) return;
+    refocus.current = null;
     const a = document.activeElement as HTMLElement | null;
-    if (usable(a) && a.closest('.side, .search-side')) return; // a layer that only changed its place keeps it
-    editorRef.current?.focus();
+    if (onScreen(a) && a.closest('.side, .search-side')) return; // a layer that only changed its place keeps it
+    if (mayTake(was)) editorRef.current?.focus();
   }, [mode]);
 
   const saveNamed = (name: string) => {
@@ -834,7 +839,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       {searching && (
         <Drawer
           ref={searchRef} over={overlay} hidden={!searchShown} scrim={narrow && searchShown} role="search" label={t('search.label')}
-          className={overlay ? 'search-side search-over' : 'search-side'} blocked={escTaken} onClose={closeSearch} back={() => handBack(searchCame.current)}
+          className={overlay ? 'search-side search-over' : 'search-side'} blocked={escTaken} onClose={closeSearch} back={(gone) => handBack(gone, searchCame.current)}
         >
           <SearchPane
             project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
@@ -848,14 +853,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       <Drawer
         ref={drawerRef} over={narrow && !write} hidden={navHidden} scrim={narrow && !write && drawer} label={t('project.nav')}
         className={narrow && !write ? 'project-drawer' : 'project-side'} blocked={escTaken} onClose={closeDrawer}
-        back={searchShown ? undefined : () => handBack(drawerBtn.current)} // search in its place takes the focus itself
+        back={searchShown ? undefined : (gone) => handBack(gone, document.querySelector('[data-tree-button]'))} // search in its place takes the focus itself
       >
         {navEl}
       </Drawer>
       <main className="project-main desk">
         <div className="slim-bar" role="toolbar" aria-label={t('editor.toolbar')}>
           {narrow && !write && (
-            <button type="button" ref={drawerBtn} className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={toggleDrawer}><MenuIcon /></button>
+            <button type="button" ref={drawerBtn} data-tree-button="" className="btn-icon" aria-label={t('project.showTree')} title={t('project.showTree')} aria-expanded={drawer} onClick={toggleDrawer}><MenuIcon /></button>
           )}
           {write ? (
             <>
@@ -904,14 +909,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
                 jump.current = null;
                 focusFirst.current = false;
                 if (to) { // the writer asked to go there; without a place, or when it is gone, to the start
-                  if (to.place && editorRef.current?.select(to.place)) return;
+                  // Gone elsewhere while it loaded: the text waits, without the focus.
+const take = mayTake(chosen.current);
+                  if (take && to.place && editorRef.current?.select(to.place)) return;
                   ed.view.dom.closest('.project-scroll')!.scrollTop = 0; // still where the last item was
-                  ed.view.focus();
+                  if (take) ed.view.focus();
                   return;
                 }
-                if (!first) return;
-                const a = document.activeElement as HTMLElement | null;
-                if (a && a !== document.body) return; // never steal focus the user already moved
+                if (!first || !mayTake()) return; // never steal focus the user already moved
                 cursorAtEnd(ed); // carry on writing
                 ed.view.focus(); // now, not a frame later, when the user may have moved on
               }} />
@@ -922,7 +927,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <Drawer
           ref={panelRef} over={floats} scrim={floats && (narrow || !write)} role="complementary" label={t('panel.name')}
           className={floats ? 'side side-over' : 'side'} blocked={escTaken} onClose={() => void setPanel(false)}
-          back={() => handBack(floats ? cameFrom.current : null, panelBtn.current)}
+          back={(gone) => handBack(gone, floats ? cameFrom.current : null, panelBtn.current)}
         >
           <SidePanel
             project={pid} itemId={openId} itemType={doc?.itemType} preview={preview} version={version} find={findItem}

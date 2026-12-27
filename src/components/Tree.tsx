@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { mayTake, onScreen } from '../app/focus';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
@@ -81,7 +82,10 @@ export default function Tree(p: {
   // After a rename ends, put focus back on the item.
   const wasRenaming = useRef<string | null>(null);
   useEffect(() => {
-    if (wasRenaming.current && !renamingId) el(wasRenaming.current)?.focus();
+    if (wasRenaming.current && !renamingId) {
+      const row = el(wasRenaming.current);
+      if (onScreen(row) && mayTake(row)) row.focus(); // not when the box was left for something else
+    }
     wasRenaming.current = renamingId;
   });
 
