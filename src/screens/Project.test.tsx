@@ -3407,4 +3407,58 @@ describe('Write, narrow windows and phones', () => {
     await frames();
     expect(document.activeElement).toBe(bodyBox());
   });
+
+  it.each<[string, boolean, 'hit' | 'switcher']>([
+    ['Write, a hit chosen', true, 'hit'],
+    ['Revise, chosen with the switcher from the box', false, 'switcher'],
+  ])('%s: typing in the search box while the item loads stays there', async (_, write, how) => {
+    const slow = held('d2');
+    mock({ read_document: slow.read_document, search_project: found, links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    if (write) await act(() => runCommand('editor.toggleMode'));
+    await act(() => runCommand('search.open'));
+    await searchFor(user, 'body');
+    if (how === 'switcher') await chooseBySwitcher(user);
+    else await user.click(screen.getByRole('button', { name: 'Body of d2' }));
+    await user.click(searchBox());
+    await user.type(searchBox(), 'x');
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(searchBox());
+    await user.keyboard('storm');
+    expect(searchBox().value).toBe('bodyxstorm');
+    expect(chapter()).toBe('Body of d2');
+  });
+
+  it('an item chosen from the docked search box, with nothing more typed, gets the cursor', async () => {
+    const slow = held('d2');
+    mock({ read_document: slow.read_document, search_project: found, links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('search.open'));
+    await chooseBySwitcher(user);
+    await slow.release();
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(document.querySelector('.ProseMirror'));
+  });
+
+  it.each(['search', 'panel'] as const)('in Write, choosing from the text with the %s open beside it ends in the text', async (name) => {
+    mock({ links_to: () => [], search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    await openers[name]();
+    const text = () => document.querySelector<HTMLElement>('.ProseMirror')!;
+    act(() => text().focus());
+    await chooseBySwitcher(user);
+    await shown('Title d2');
+    await frames();
+    expect(document.activeElement).toBe(text());
+  });
 });

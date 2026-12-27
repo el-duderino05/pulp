@@ -843,6 +843,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         >
           <SearchPane
             project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
+            onTouch={() => { layers.current++; chosen.current = null; }}
             onOpen={(id, place) => { // a failed save keeps it up
               openAt(id, place, ifUntouched(() => { if (overlay) { setSearchUp(false); setDrawer(false); } }));
             }}

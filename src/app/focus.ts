@@ -6,7 +6,7 @@ export const onScreen = (el: Element | null | undefined): el is HTMLElement =>
 
 /**
  * Whether a focus move nobody just asked for may happen: the focus is nowhere,
- * or still where the request for it came from, and no layer or dialog has come up since.
+ * or still where the request for it came from, and no layer or dialog is up but one holding that.
  */
 export function mayTake(from?: Element | null): boolean {
   const a = document.activeElement;

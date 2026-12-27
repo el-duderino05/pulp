@@ -17,13 +17,14 @@ type Props = {
   beforeSearch: () => Promise<unknown>; // saves the open text, so it is searched too
   onOpen: (id: string, place?: Place | null) => void;
   onClose: () => void;
+  onTouch?: () => void; // the box is in use: a choice still loading no longer gets the focus
 };
 
 const FILTERS = [['all', 'search.all'], ['document', 'search.documents'], ['profile', 'search.profiles'], ['note', 'search.notes']] as const;
 const load = (project: string, query: string) => (query ? searchProject(project, query) : Promise.resolve([]));
 
 /** Search of the whole project, in the tree's place. */
-export default function SearchPane({ project, find, current, beforeSearch, onOpen, onClose }: Props) {
+export default function SearchPane({ project, find, current, beforeSearch, onOpen, onClose, onTouch }: Props) {
   const [value, setValue] = useState('');
   const [sent, setSent] = useState({ q: '', n: 0 });
   const [filter, setFilter] = useState<'all' | ItemType>('all');
@@ -103,7 +104,7 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
       </div>
       <div className="search-box">
         <SearchIcon />
-        <input ref={input} type="text" aria-label={t('search.label')} value={value} maxLength={200} spellCheck={false} autoComplete="off" onChange={(e) => change(e.target.value)} />
+        <input ref={input} type="text" aria-label={t('search.label')} value={value} maxLength={200} spellCheck={false} autoComplete="off" onFocus={onTouch} onChange={(e) => { onTouch?.(); change(e.target.value); }} />
       </div>
       <div role="group" aria-label={t('search.filter')} className="search-filters">
         {FILTERS.map(([kind, label]) => (
