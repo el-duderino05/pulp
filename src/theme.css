@@ -552,6 +552,7 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
 .picker.qsw { position: static; width: 560px; max-height: 100%; display: flex; flex-direction: column; padding: 8px; }
 .qsw > * { flex: none; }
 .qsw .picker-field { margin: 4px 4px 8px; }
+.qsw input::placeholder { color: var(--muted); opacity: 1; }
 .qsw [role="listbox"] { flex: 0 1 auto; min-height: 0; }
 .qsw [role="option"][aria-selected="true"] { outline: 2px solid transparent; outline-offset: -2px; } /* shows in forced colours */
 .qsw mark { background: none; color: inherit; font-weight: 700; text-decoration: underline var(--teal); text-underline-offset: 3px; }

@@ -40,9 +40,16 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
   const [loaded, setLoaded] = useState(false);
   const [said, setSaid] = useState(''); // empty at first, or a screen reader would miss the first message
   const list = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   useLayoutEffect(() => holdShortcuts(), []);
+  // Something behind may take the focus late (an item that finishes opening): typing must not land there.
+  useLayoutEffect(() => {
+    const back = (e: FocusEvent) => { if (e.target !== input.current) input.current?.focus(); };
+    document.addEventListener('focusin', back);
+    return () => document.removeEventListener('focusin', back); // gone before the focus is given back
+  }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load().finally(() => setLoaded(true)); }, []);
 
@@ -85,7 +92,8 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
 
   const escape = dialogKeys(onClose);
   const keys = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.nativeEvent.isComposing) return; // Enter or Escape there ends the accent, nothing more
+    // Enter or Escape that ends an accent does that and nothing more, here or below. 229: WebKit's last key of one.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (rows.length) setActive((at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length);
@@ -105,7 +113,7 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
         <div className="picker-field">
           <SearchIcon />
           <input
-            autoFocus type="text" role="combobox" aria-label={t('switcher.label')} placeholder={t('switcher.label')} aria-autocomplete="list"
+            ref={input} autoFocus type="text" role="combobox" aria-label={t('switcher.label')} placeholder={t('switcher.label')} aria-autocomplete="list"
             aria-expanded={rows.length > 0} aria-controls={listId} aria-activedescendant={rows.length ? rowId(at) : undefined}
             autoComplete="off" spellCheck={false} maxLength={100} value={value}
             onChange={(e) => { setValue(e.target.value); setActive(0); }}

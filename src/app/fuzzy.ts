@@ -66,7 +66,7 @@ export function fuzzyMatch(query: string, text: string): { score: number; marks:
   if (inside >= 0) return { score: 2, marks: marks([[inside, inside + wanted.length]]) };
   const spread = wanted.replace(/\s/g, ''); // a space is not one of the letters
   let next = 0; // the letters must at least be there in order: looking for runs is slow on long text
-  for (const char of letters) if (char === spread[next]) next++;
+  for (let i = 0; i < letters.length; i++) if (letters[i] === spread[next]) next++;
   if (next < spread.length) return null;
   const apart = runs(spread, letters, starts);
   return apart && { score: 1, marks: marks(apart) };

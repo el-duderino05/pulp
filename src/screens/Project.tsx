@@ -284,8 +284,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const switchCommand = (id: string) => {
     if (busyRef.current) return;
     closeSwitcher();
-    // These leave the cursor in the tree or in the title, so both have to be on screen.
-    if (id.startsWith('project.')) flushSync(() => { setMode('revise'); setSearching(false); if (narrow) setDrawer(true); });
+    // These leave the cursor in the tree or in the new item's title, so that has to be on screen.
+    if (/^project\.(rename|newDocument|newFolder)$/.test(id)) flushSync(() => { setMode('revise'); setSearching(false); if (narrow) setDrawer(true); });
+    else if (/^project\.new/.test(id)) flushSync(() => { setMode('revise'); setSearchUp(false); });
     run(id);
   };
   // A link, in the text or in the preview, shows its item here.

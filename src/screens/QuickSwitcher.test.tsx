@@ -322,3 +322,67 @@ it('Enter and Escape that end a composition do nothing', async () => {
   expect(dialog()).toBeTruthy();
   expect(sent(calls, 'read_document')).toHaveLength(1);
 });
+
+it('keeps the focus when something behind it takes it late', async () => {
+  let release = () => {};
+  await start({ create_note: () => new Promise((done) => { release = () => done('n9'); }) });
+  fireEvent.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await waitFor(() => expect(release).toBeTruthy());
+  await openBox();
+  screen.getByRole('button', { name: t('search.label') }).focus();
+  expect(document.activeElement).toBe(box());
+});
+
+it('an Escape that ends a composition reaches nothing under the box', async () => {
+  await start();
+  key('e', { ctrlKey: true });
+  key('F', { ctrlKey: true, shiftKey: true });
+  await openBox();
+  key('Escape', { isComposing: true });
+  key('Escape', { keyCode: 229 });
+  expect(dialog()).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: t('search.label') })).toBeTruthy();
+});
+
+it('Escape leaves the floating panel and the drawer open', async () => {
+  await start();
+  key('e', { ctrlKey: true });
+  key('\\', { ctrlKey: true });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog', { name: t('panel.name') })));
+  await openBox();
+  key('Escape');
+  expect(document.activeElement).toBe(screen.getByRole('dialog', { name: t('panel.name') }));
+});
+
+it('no two commands share a shortcut', async () => {
+  await start();
+  const all = listCommands().flatMap((c) => (c.shortcut ? [c.shortcut.toLowerCase()] : []));
+  expect(all.length).toBeGreaterThan(5);
+  expect(new Set(all).size).toBe(all.length);
+});
+
+it('a command that needs no tree leaves search where it is', async () => {
+  await start();
+  key('F', { ctrlKey: true, shiftKey: true });
+  const search = screen.getByRole('textbox', { name: t('search.label') });
+  await openBox();
+  type('> move down');
+  key('Enter');
+  expect(screen.getByRole('textbox', { name: t('search.label') })).toBe(search);
+  expect(document.activeElement).toBe(search);
+});
+
+it.each(['command.newFolder', 'command.rename'] as const)('%s in a narrow window opens the drawer to name it in', async (label) => {
+  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('720'), addEventListener: () => {}, removeEventListener: () => {} }));
+  try {
+    await start({ create_folder: () => 'f9', project_tree: () => [...tree(), { id: 'f9', title: 'Untitled', kind: 'folder', children: [] }] });
+    expect(screen.queryByRole('tree')).toBeNull();
+    await openBox();
+    type(`> ${t(label)}`);
+    key('Enter');
+    await waitFor(() => expect(document.activeElement?.closest('[role="tree"]')).toBeTruthy());
+    expect(document.activeElement?.tagName).toBe('INPUT');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

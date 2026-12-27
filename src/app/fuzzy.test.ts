@@ -57,3 +57,7 @@ describe('fuzzyMatch', () => {
     expect(fuzzyMatch('cais', '🌊 Cais')!.marks).toEqual([[3, 7]]);
   });
 });
+
+it('matches scattered words with letters outside the basic plane', () => {
+  expect(fuzzyMatch('a𝐛', 'Ana 𝐛ell')).not.toBeNull();
+});
