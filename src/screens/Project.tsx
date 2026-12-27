@@ -160,6 +160,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   // What had the focus when the person last chose something to do: what it brings may take the focus from there only.
   const chosen = useRef<Element | null>(null);
 
+  // Whether what a choice opens, and focuses, may still come up. A layer may lie behind it, so not the full rule.
+  const mayOpen = () => {
+    const a = document.activeElement;
+    return (!onScreen(a) || a === chosen.current) && noDialog();
+  };
+
   // Used since: the choice no longer owns it.
   useEffect(() => {
     const used = (e: Event) => {
@@ -246,11 +252,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     layers.current++;
     panelWanted.current = show;
     const { mode: askedIn, tight: askedTight } = live.current;
+    const from = document.activeElement;
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
     if (show) await editorRef.current?.flush();
     if (panelWanted.current !== show) return; // changed their mind meanwhile
-    // Another layout, or a dialog or the switcher up by now: not asked for here.
-    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight || !noDialog())) {
+    // Another layout, a dialog or the switcher up by now, or (floating, it takes the focus) something else in use: not asked for here.
+    const now = document.activeElement;
+    if (show && (live.current.mode !== askedIn || live.current.tight !== askedTight || !noDialog() || (live.current.floats && onScreen(now) && now !== from))) {
       panelWanted.current = live.current.panelShown;
       return;
     }
@@ -503,9 +511,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }
       await refresh();
       setSelectedId(id);
-      // Its box takes the focus. A layer may be up (the tree's own drawer), so not the full rule.
-      const a = document.activeElement;
-      if ((!onScreen(a) || a === chosen.current) && noDialog()) setRenamingId(id);
+      if (mayOpen()) setRenamingId(id); // its box takes the focus
     });
     const createItem = (kind: NewKind) => () => act(async () => {
       const { tree: nodes, selectedId: sel, openId: shown } = live.current;
@@ -554,11 +560,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       }),
       registerCommand({
         id: 'snapshot.save', label: 'snapshot.save', shortcut: 'Ctrl+Shift+S', enabled: () => !!live.current.openId,
-        run: withDoc(async () => setNaming(true)),
+        run: withDoc(async () => { if (mayOpen()) setNaming(true); }),
       }),
       registerCommand({
         id: 'snapshot.list', label: 'snapshot.list', enabled: () => !!live.current.openId,
-        run: withDoc(async (id) => setListing((await listSnapshots(pid, id)) ?? [])),
+        run: withDoc(async (id) => {
+          const rows = (await listSnapshots(pid, id)) ?? [];
+          if (mayOpen()) setListing(rows);
+        }),
       }),
       registerCommand({ id: 'project.newDocument', label: 'command.newDocument', run: create('doc') }),
       registerCommand({ id: 'project.newFolder', label: 'command.newFolder', run: create('folder') }),

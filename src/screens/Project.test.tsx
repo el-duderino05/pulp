@@ -3498,6 +3498,8 @@ describe('Write, narrow windows and phones', () => {
     await slow.release();
     await shown(row === 'Scene' ? 'Title d2' : 'Harbour');
     await waitFor(() => expect(renamed(calls)).toEqual(['Harbour']));
+    await frames();
+    if (row === 'Scene') expect(document.activeElement).toBe(item('Scene'));
   });
 
   it('closing while a name waits for a loading item saves it first', async () => {
@@ -3600,6 +3602,51 @@ describe('Write, narrow windows and phones', () => {
     await act(async () => made('d3'));
     await frames();
     await user.keyboard('rm');
+    expect(titleField().value).toContain('storm');
+  });
+
+  it.each([['snapshot.save'], ['snapshot.list']])('%s asked for before typing somewhere else does not open over it', async (command) => {
+    let saved!: () => void;
+    let held = false;
+    mock({
+      save_document: () => (held ? new Promise<void>((done) => { saved = done; }) : null),
+      list_snapshots: () => [{ id: 's1', takenAt: '2026-11-27T09:00:00Z', reason: 'timer', name: null }],
+      search_project: () => [],
+    });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    held = true;
+    await user.type(bodyBox(), '!');
+    await act(async () => { void runCommand(command); });
+    await act(() => runCommand('search.open'));
+    await user.keyboard('sto');
+    held = false;
+    await act(async () => saved());
+    await frames();
+    await user.keyboard('rm');
+    expect(screen.queryAllByRole('dialog')).toEqual([]);
+    expect(searchBox().value).toBe('storm');
+  });
+
+  it('a panel still waiting for the save does not take the focus from the title', async () => {
+    widths(TIGHT_Q);
+    let saved!: () => void;
+    let held = false;
+    mock({ save_document: () => (held ? new Promise<void>((done) => { saved = done; }) : null), links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    held = true;
+    await user.type(bodyBox(), '!');
+    await openers.panel();
+    await user.click(titleField());
+    await user.keyboard('sto');
+    held = false;
+    await act(async () => saved());
+    await frames();
+    await user.keyboard('rm');
+    expect(sidePanel()).toBeNull();
     expect(titleField().value).toContain('storm');
   });
 });
