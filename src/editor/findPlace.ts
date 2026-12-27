@@ -4,8 +4,11 @@ import { NodeSelection, TextSelection, type Selection } from '@tiptap/pm/state';
 import type { Place } from '../app/core';
 import { rawBlockTexts } from '../markdown';
 
-/** The text and what the index has of it: composed, and without the line breaks a save drops from the end. */
-const textOf = (node: Node) => node.textBetween(0, node.content.size, undefined, () => '\n').replace(/\n+$/, '');
+/** The text as a save writes it, letter for letter: a heading's line breaks are spaces, any other block loses those at its end. */
+const textOf = (node: Node) => {
+  const text = node.textBetween(0, node.content.size, undefined, () => '\n');
+  return node.type.name === 'heading' ? text.replace(/\n/g, ' ') : text.replace(/\n+$/, '');
+};
 
 /** Where `at`, counted in the composed text, is in `text`: after all of a letter, never inside it. */
 function offsetIn(text: string, at: number): number {
@@ -21,7 +24,9 @@ const wordsOf = (text: string) => text.normalize('NFC').match(/[\p{L}\p{M}\p{N}]
  * Where a search result or link is in the text on screen; null when that text is no longer there. Equal blocks are
  * counted as the index counts them, so also those inside protected blocks, which can only be selected whole.
  *
- * shortcut: a block of link definitions is not counted. It matters only when another block has the same text.
+ * shortcut: a protected block is read on its own. A block of link definitions is not counted, and `See [foo][1] now`,
+ * whose definition is in another block, is not counted as "See foo now". It matters only when another block has the
+ * same text; read the whole body at once if that ever shows.
  */
 export function findPlace(doc: Node, place: Place): Selection | null {
   const wanted = place.block.normalize('NFC');

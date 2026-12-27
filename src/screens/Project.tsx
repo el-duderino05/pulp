@@ -600,10 +600,12 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
 
   const select = (id: string) => setSelectedId(id);
   const onAction = (action: TreeAction, id: string) => {
+    const opens = action === 'open' && find(live.current.tree, id)?.node.kind === 'document';
+    if (opens && busyRef.current) return; // `act` would drop it, and the highlight must stay on the item that opens
     setSelectedId(id);
     live.current.selectedId = id; // commands run before the next render
     if (action === 'open') {
-      if (find(live.current.tree, id)?.node.kind === 'document') { if (drawer) closeDrawer(); void act(() => open(id)); }
+      if (opens) { if (drawer) closeDrawer(); void act(() => open(id)); }
       return;
     }
     run(`project.${action}`);
@@ -765,6 +767,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
               onRename={(title) => renameItem(openId, title)} focusTitle={titleFocus.current === openId} closing={quitting}
               onState={onSaveState} onEdited={() => { clockRef.current?.edited(); setInfo(null); }} onWords={setWords}
               onReady={(ed) => {
+                // StrictMode (development only) mounts twice and detaches this text, so a jump shows no selection there; a built app is fine.
                 const to = jump.current;
                 const first = focusFirst.current;
                 jump.current = null;
@@ -793,6 +796,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           <SidePanel
             project={pid} itemId={openId} itemType={doc?.itemType} preview={preview} version={version} find={findItem}
             onOpen={(id, place) => {
+              if (busyRef.current) return; // as in onAction
               if (floats) void setPanel(false);
               setSelectedId(id);
               void act(() => open(id, 'text', place));

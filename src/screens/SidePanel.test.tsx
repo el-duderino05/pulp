@@ -122,7 +122,7 @@ describe('the preview', () => {
   const open = (over = {}, doc: () => unknown = () => profile) => setup({ read_document: doc }, { itemId: 'd1', preview: TOMAS, ...over });
 
   it('shows the title, type, facts and text of an item, and nothing in it can be typed in', async () => {
-    const { container, calls } = open();
+    const { container, calls } = open({}, () => ({ ...profile, body: `${profile.body}\n- [ ] a task\n- [x] another\n` }));
     expect(await screen.findByRole('heading', { name: 'Tomás Reis' })).toBeTruthy();
     expect(screen.getByText('Character')).toBeTruthy();
     expect([...container.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['First name', 'Surname', 'Other names', 'Occupation']);
@@ -130,7 +130,8 @@ describe('the preview', () => {
     expect(screen.getByRole('heading', { name: 'Past' })).toBeTruthy();
     expect(screen.getByText('He sailed.')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(container.querySelector('[contenteditable="true"], input, textarea')).toBeNull();
+    expect(container.querySelector('[contenteditable="true"], input:not(:disabled), textarea')).toBeNull();
+    expect(screen.getAllByRole('checkbox').map((b) => [b.getAttribute('aria-label'), (b as HTMLInputElement).checked])).toEqual([['Not done: a task', false], ['Done: another', true]]);
     expect(container.querySelector('.link-broken')?.textContent).toBe('nobody');
     expect(screen.queryByText(t('profile.factsReadOnly'))).toBeNull();
     expect(new Set(calls)).toEqual(new Set(['read_document'])); // it only ever reads

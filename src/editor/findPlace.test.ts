@@ -3,7 +3,7 @@ import { getSchema } from '@tiptap/core';
 import { Node } from '@tiptap/pm/model';
 import { NodeSelection } from '@tiptap/pm/state';
 import { describe, expect, it } from 'vitest';
-import { parseBody } from '../markdown';
+import { parseBody, serializeBody } from '../markdown';
 import { pulpExtensions } from './extensions';
 import { findPlace } from './findPlace';
 
@@ -66,6 +66,20 @@ describe('findPlace', () => {
     // Lines joined by a soft break, a code span and an image's words are text of the index too.
     const other = read('First\n\nA line\nwith `code` and ![a *map*](x.png)\n');
     expect(found(other, 'A line with code and a map', 0)).toMatchObject({ at: 1, raw: expect.stringContaining('A line') });
+  });
+
+  it('tells two identical HTML blocks apart, whose text in the index ends with a line break', () => {
+    const html = '<div>\nSame\n</div>';
+    const doc = read(`${html}\n\nMiddle\n\n${html}\n`);
+    expect(found(doc, `${html}\n`, 0)).toEqual({ raw: html, at: 0 });
+    expect(found(doc, `${html}\n`, 1)).toEqual({ raw: html, at: 2 });
+  });
+
+  it('finds a heading by its saved text, where a line break is a space', () => {
+    const typed = schema.node('doc', null, [schema.node('heading', { level: 1 }, [schema.text('Half\nMoon\n')])]);
+    const saved = read(serializeBody(typed.toJSON())).firstChild!.textContent;
+    expect(saved).toBe('Half Moon ');
+    expect(findPlace(typed, { block: saved, nth: 0, start: 5, end: 9 })).toMatchObject({ from: 6, to: 10 });
   });
 
   it('without such a block, selects the first protected one that holds every word of it', () => {

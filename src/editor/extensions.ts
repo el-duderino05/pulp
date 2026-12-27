@@ -110,6 +110,23 @@ const PulpTaskItem = TaskItem.extend({
   },
 });
 
+/** A box that cannot be ticked is no control: not a Tab stop, and read out as unavailable. */
+const LockedBoxes = Extension.create({
+  name: 'lockedBoxes',
+  addProseMirrorPlugins: () => [new Plugin({
+    view: (view) => {
+      let locked = false;
+      const update = () => {
+        if (view.editable && !locked) return; // not with every letter typed
+        locked = !view.editable;
+        view.dom.querySelectorAll<HTMLInputElement>('li > label > input').forEach((box) => { box.disabled = locked; });
+      };
+      update();
+      return { update };
+    },
+  })],
+});
+
 /** Mod-Enter ticks the task item at the cursor. Its priority puts it before HardBreak's Mod-Enter. */
 const ChecklistKeys = Extension.create({
   name: 'checklistKeys',
@@ -190,6 +207,7 @@ export function pulpExtensions(itemType: () => ItemType = () => 'document'): Ext
       },
     }),
     PulpTaskItem,
+    LockedBoxes,
     ChecklistKeys,
     HardBreak.extend(noRules),
     RawBlock,

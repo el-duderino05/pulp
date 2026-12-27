@@ -2500,3 +2500,31 @@ it('Escape is layered in a window too tight for three columns: the path popover 
     expect(over()).toBeNull();
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('a choice made while another item loads is dropped, and does not take the highlight', async () => {
+  let loaded!: () => void;
+  const gate = new Promise<void>((done) => { loaded = done; });
+  const tree = (): TreeNode[] => [
+    { id: 'f1', title: 'Manuscript', kind: 'folder', children: [doc('d1', 'Chapter 1'), doc('d2', 'Chapter 2'), doc('d3', 'Chapter 3')] },
+  ];
+  mock({
+    ...noPanel, project_view: () => ({ panelOpen: true, recent: [] }), links_to: () => [{ ...linksFrom('Here it is', 'it')()[0], id: 'd3' }],
+    read_document: async ({ id }) => { if (id === 'd2') await gate; return { title: `Title ${id}`, body: 'Text' }; },
+  }, tree);
+  const user = userEvent.setup();
+  render(<Project opened={opened({ tree: tree() })} onBack={vi.fn()} />);
+  await screen.findByRole('heading', { name: 'Title d1' });
+  const sentence = await screen.findByRole('button', { name: 'Here it is' });
+  const highlighted = () => screen.getAllByRole('treeitem', { selected: true }).map((n) => n.dataset.id);
+  await user.click(item('Chapter 2'));
+  expect(highlighted()).toEqual(['d2']);
+  await user.click(item('Chapter 3'));
+  expect(highlighted()).toEqual(['d2']);
+  await user.click(sentence);
+  expect(highlighted()).toEqual(['d2']);
+  await act(async () => loaded());
+  expect(await screen.findByRole('heading', { name: 'Title d2' })).toBeTruthy();
+  expect(highlighted()).toEqual(['d2']);
+  await user.click(item('Manuscript')); // a folder is only highlighted, as ever
+  expect(highlighted()).toEqual(['f1']);
+});

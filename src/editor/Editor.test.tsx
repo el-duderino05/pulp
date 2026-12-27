@@ -208,6 +208,23 @@ it('the editor is read-only while the project closes, and editable again if clos
   await screen.findByRole('alert');
 });
 
+it('checklist boxes are dead while the editor is locked, and work again when the lock ends', async () => {
+  let fail!: () => void;
+  const gate = new Promise<void>((_, rej) => { fail = () => rej({ code: 'Locked' }); });
+  const calls = mock({ close_project: () => gate, read_document: () => ({ title: 'List', body: '- [ ] Rope\n' }) });
+  const user = userEvent.setup();
+  render(<Project opened={opened} onBack={vi.fn()} />);
+  await screen.findByRole('checkbox');
+  const box = () => screen.getByRole<HTMLInputElement>('checkbox'); // drawn anew with the lock
+  expect(box().disabled).toBe(false);
+  await user.click(screen.getByRole('button', { name: '‹ Library' }));
+  await waitFor(() => expect(box().disabled).toBe(true));
+  fail();
+  await waitFor(() => expect(box().disabled).toBe(false));
+  await user.click(box());
+  await waitFor(() => expect(sent(calls, 'save_document').pop()?.args.body).toBe('- [x] Rope\n'), { timeout: 4000 });
+});
+
 function mountProfile(body: string, itemType: 'profile' | 'note' = 'profile') {
   const calls = mock();
   let ed!: TiptapEditor;

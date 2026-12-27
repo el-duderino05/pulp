@@ -389,7 +389,8 @@ function inlineText(tokens: readonly Token[]): string {
 
 /** The text of each block in a raw block's Markdown, as the index has it: paragraphs, headings, table cells, code and HTML. */
 export function rawBlockTexts(markdown: string): string[] {
-  return md.parse(prepareSource(markdown), {}).flatMap((tok) => {
+  // With the line break that ends it in the file: HTML keeps it in its text.
+  return md.parse(`${prepareSource(markdown)}\n`, {}).flatMap((tok) => {
     if (tok.type === 'inline') return [inlineText(tok.children ?? [])];
     return ['fence', 'code_block', 'html_block'].includes(tok.type) ? [tok.content] : [];
   });

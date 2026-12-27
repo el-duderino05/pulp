@@ -436,6 +436,14 @@ span.name-tag:not(:has(button)) { padding-right: 10px; }
   .facts { grid-template-columns: minmax(0, 1fr); }
   .facts-label { min-height: 24px; margin-top: 6px; border-bottom: none; font-size: 13px; }
 }
+/* Boxes that cannot be ticked keep their look: the browser's own disabled box is too faint. */
+@media (forced-colors: none) {
+  .ProseMirror input[type="checkbox"]:disabled { appearance: none; border: 1px solid var(--muted); border-radius: 2px; background: var(--sheet); }
+  .ProseMirror input[type="checkbox"]:disabled:checked { border-color: var(--teal); background: var(--teal); }
+  .ProseMirror input[type="checkbox"]:disabled:checked::before { content: ""; display: block; height: 100%; background: var(--sheet); clip-path: polygon(14% 50%, 24% 40%, 41% 57%, 76% 20%, 86% 30%, 41% 77%); }
+}
+.ProseMirror ul[data-type] label:has(:disabled), .ProseMirror ul[data-type] input:disabled { cursor: default; }
+
 /* The side panel: what links here, or one item to look at. Beside the page, or over it in Write and in a tight window. */
 .side { flex: none; width: 320px; outline: none; }
 .side-panel { height: 100%; box-sizing: border-box; padding: 18px; overflow-y: auto; outline: none; font-size: 14px; line-height: 1.45; }

@@ -158,9 +158,9 @@ export default function Tree(p: {
               className={`tree-item${selected ? ' selected' : ''}${missing ? ' missing' : ''}${folder ? ' folder' : ''}`}
               style={{ paddingLeft: 8 + (level - 1) * 28 }}
               onClick={() => {
+                if (!folder && !readOnly) { onAction('open', node.id); return; } // it selects too, unless the click is dropped
                 onSelect(node.id);
                 if (folder) toggle(node.id);
-                else if (!readOnly) onAction('open', node.id);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
