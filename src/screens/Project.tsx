@@ -53,6 +53,9 @@ function find(nodes: TreeNode[], id: string | null, parent: TreeNode | null = nu
 const makeItem = (project: string, folder: string, title: string, kind: NewKind) =>
   kind === 'note' ? createNote(project, folder, title) : createProfile(project, folder, title, kind);
 
+// The commands that act on the row selected in the tree: the quick switcher names it, as the tree may be out of sight.
+const ON_ROW = /^project\.(rename|moveUp|moveDown|moveToFolder|trash)$/;
+
 const PROFILE_KINDS = ['character', 'place', 'item'] as const;
 
 const NARROW = '(max-width: 720px)';
@@ -142,7 +145,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const searchRef = useRef<HTMLDivElement>(null);
   const searchCame = useRef<HTMLElement | null>(null); // had the focus before search took it
   // The quick switcher, with what stood when it opened: where the focus goes back to, and what could run.
-  const [switcher, setSwitcher] = useState<{ from: HTMLElement | null; commands: Command[] } | null>(null);
+  const [switcher, setSwitcher] = useState<{ from: HTMLElement | null; commands: Command[]; row: string | null } | null>(null);
+  useEffect(() => { setSwitcher(null); }, [view]); // or it would be back after the Trash view
   // Commands read the latest state through this, so they can be registered once per view.
   const live = useRef({ tree, selectedId, openId, floats });
   live.current = { tree, selectedId, openId, floats };
@@ -258,12 +262,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, [searchShown, overlay, floating, where, moving, naming, listing, renamingId, kindMenu]);
   const openSwitcher = useRef(() => {});
   openSwitcher.current = () => {
+    if (busyRef.current) return; // what finishes later would act under the box
     const from = document.activeElement as HTMLElement | null;
     const inText = !!from?.classList.contains('ProseMirror');
     const commands = listCommands().filter((c) => c.id !== 'switcher.open'
       && (!c.enabled || c.enabled())
       && (c.id !== 'editor.link' || inText)); // Link does nothing unless the cursor is in the text
-    setSwitcher({ from, commands });
+    const row = find(live.current.tree, live.current.selectedId)?.node; // a missing item takes no command, as in the tree
+    setSwitcher({ from, commands, row: row && row.kind !== 'missing' ? row.id : null });
   };
   const closeSwitcher = () => {
     const from = switcher?.from;
@@ -284,9 +290,13 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const switchCommand = (id: string) => {
     if (busyRef.current) return;
     closeSwitcher();
+    const row = ON_ROW.test(id) ? switcher?.row : null;
+    if (row) { setSelectedId(row); live.current.selectedId = row; } // the one it named, whatever the focus did on its way back
     // These leave the cursor in the tree or in the new item's title, so that has to be on screen.
     if (/^project\.(rename|newDocument|newFolder)$/.test(id)) flushSync(() => { setMode('revise'); setSearching(false); if (narrow) setDrawer(true); });
     else if (/^project\.new/.test(id)) flushSync(() => { setMode('revise'); setSearchUp(false); });
+    // A floating panel would lie over the name box. Asked after the redraw: in a wide window Revise docks it.
+    if (/^project\.(rename|new)/.test(id) && live.current.floats && panelWanted.current) void setPanel(false);
     run(id);
   };
   // A link, in the text or in the preview, shows its item here.
@@ -563,7 +573,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         }),
       }),
       registerCommand({
-        id: 'project.showTrash', label: 'library.trash',
+        id: 'project.showTrash', label: 'command.showTrash',
         // The pane stays empty until the refresh on return re-reads the document, so a stale editor never exists.
         run: () => act(async () => {
           if (!(await leaveDocument())) return;
@@ -753,6 +763,9 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     });
   };
 
+  const rowNode = switcher && find(tree, switcher.row)?.node;
+  const rowTitle = rowNode ? rowNode.title || t('project.untitled') : null;
+
   if (view === 'trash') {
     return <ProjectTrash project={pid} name={opened.name} onBack={() => { setView('project'); void act(refresh); }} />;
   }
@@ -913,7 +926,8 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       </>)}
       {switcher && (
         <QuickSwitcher
-          commands={switcher.commands} items={items} entries={entries} recent={recent} openId={openId}
+          commands={switcher.commands.flatMap((c) => (!ON_ROW.test(c.id) ? [c] : rowTitle === null ? [] : [{ ...c, on: rowTitle }]))}
+          items={items} entries={entries} recent={recent} openId={openId}
           load={async () => { await beforeSearch().catch(() => {}); await links.load(); }} // a failed save shows its own banner
           onPick={switchTo} onCommand={switchCommand} onClose={closeSwitcher}
         />

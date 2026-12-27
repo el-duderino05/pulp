@@ -113,6 +113,7 @@ export const en = {
   'command.link': 'Link…',
   'command.toggleMode': 'Switch between Write and Revise',
   'command.library': 'Back to the Library',
+  'command.showTrash': 'Open the Trash',
   'switcher.label': 'Go to a title or heading',
   'switcher.recent': 'Recently opened',
   'switcher.heading': 'Heading',

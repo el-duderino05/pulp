@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { handleShortcut, listCommands, registerCommand } from '../app/commands';
+import { handleShortcut, listCommands, registerCommand, runCommand } from '../app/commands';
 import type { OpenedProject, TreeNode } from '../app/core';
 import { t } from '../i18n/en';
 import { expectDesignRules } from '../test/designRules';
@@ -17,7 +17,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 // As App does, so a key that the switcher lets through really reaches the commands.
 const onKey = (e: KeyboardEvent) => { if (handleShortcut(e)) e.preventDefault(); };
 beforeEach(() => window.addEventListener('keydown', onKey));
-afterEach(() => { window.removeEventListener('keydown', onKey); cleanup(); clearMocks(); });
+afterEach(() => { window.removeEventListener('keydown', onKey); cleanup(); clearMocks(); vi.unstubAllGlobals(); });
 
 const doc = (id: string, title: string, over: Partial<TreeNode> = {}): TreeNode => ({ id, title, kind: 'document', children: [], ...over });
 const tree = (): TreeNode[] => [
@@ -54,6 +54,13 @@ const ctrlO = () => key('o', { ctrlKey: true });
 const type = (value: string) => fireEvent.change(box(), { target: { value } });
 const sent = (calls: { cmd: string; args: any }[], cmd: string) => calls.filter((c) => c.cmd === cmd);
 
+// A window as narrow as these widths.
+const media = (...widths: string[]) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: widths.some((w) => q.includes(w)), addEventListener: () => {}, removeEventListener: () => {} }));
+const treeRow = (name: string) => screen.getByRole('treeitem', { name });
+const panel = () => screen.getByRole('dialog', { name: t('panel.name') });
+const newFolder = () => [...tree(), { id: 'f9', title: 'Untitled', kind: 'folder' as const, children: [] }];
+const option = (name: string) => within(dialog()).getByRole('option', { name });
+const lit = () => within(dialog()).getAllByRole('option').find((o) => o.getAttribute('aria-selected') === 'true')!.textContent;
 async function start(over: Over = {}) {
   const calls = mock(over);
   const view = render(<Project opened={opened} onBack={vi.fn()} />);
@@ -185,10 +192,14 @@ it('a failed save keeps the item and shows the banner', async () => {
 
 it('a choice made while the app is busy does nothing', async () => {
   let release = () => {};
-  const { calls } = await start({ create_note: () => new Promise((done) => { release = () => done(null); }) });
-  fireEvent.click(screen.getByRole('button', { name: t('project.newNote') }));
-  await waitFor(() => expect(sent(calls, 'create_note')).toHaveLength(1));
-  ctrlO();
+  const { calls } = await start({ rename_node: () => new Promise((done) => { release = () => done(null); }) });
+  fireEvent.click(treeRow('Places'));
+  treeRow('Places').focus();
+  key('F2');
+  fireEvent.change(document.activeElement!, { target: { value: 'Lands' } });
+  // The name box keeps keys to itself; opened from outside it, the box takes its focus and so renames on the way.
+  fireEvent.keyDown(document.body, { key: 'o', ctrlKey: true });
+  await waitFor(() => expect(sent(calls, 'rename_node')).toHaveLength(1));
   type('night');
   key('Enter');
   type('> snapshots');
@@ -324,10 +335,7 @@ it('Enter and Escape that end a composition do nothing', async () => {
 });
 
 it('keeps the focus when something behind it takes it late', async () => {
-  let release = () => {};
-  await start({ create_note: () => new Promise((done) => { release = () => done('n9'); }) });
-  fireEvent.click(screen.getByRole('button', { name: t('project.newNote') }));
-  await waitFor(() => expect(release).toBeTruthy());
+  await start();
   await openBox();
   screen.getByRole('button', { name: t('search.label') }).focus();
   expect(document.activeElement).toBe(box());
@@ -344,14 +352,25 @@ it('an Escape that ends a composition reaches nothing under the box', async () =
   expect(screen.getByRole('dialog', { name: t('search.label') })).toBeTruthy();
 });
 
-it('Escape leaves the floating panel and the drawer open', async () => {
+it('Escape leaves the floating panel open', async () => {
   await start();
   key('e', { ctrlKey: true });
   key('\\', { ctrlKey: true });
-  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('dialog', { name: t('panel.name') })));
+  await waitFor(() => expect(document.activeElement).toBe(panel()));
   await openBox();
   key('Escape');
-  expect(document.activeElement).toBe(screen.getByRole('dialog', { name: t('panel.name') }));
+  expect(document.activeElement).toBe(panel());
+});
+
+it('Escape leaves the drawer open', async () => {
+  media('720', '1100');
+  await start();
+  fireEvent.click(screen.getByRole('button', { name: t('project.showTree') }));
+  const drawer = screen.getByRole('dialog', { name: t('project.nav') });
+  await openBox();
+  key('Escape');
+  expect(screen.getByRole('dialog', { name: t('project.nav') })).toBe(drawer);
+  expect(document.activeElement).toBe(drawer);
 });
 
 it('no two commands share a shortcut', async () => {
@@ -373,16 +392,141 @@ it('a command that needs no tree leaves search where it is', async () => {
 });
 
 it.each(['command.newFolder', 'command.rename'] as const)('%s in a narrow window opens the drawer to name it in', async (label) => {
-  vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('720'), addEventListener: () => {}, removeEventListener: () => {} }));
-  try {
-    await start({ create_folder: () => 'f9', project_tree: () => [...tree(), { id: 'f9', title: 'Untitled', kind: 'folder', children: [] }] });
-    expect(screen.queryByRole('tree')).toBeNull();
-    await openBox();
-    type(`> ${t(label)}`);
-    key('Enter');
-    await waitFor(() => expect(document.activeElement?.closest('[role="tree"]')).toBeTruthy());
-    expect(document.activeElement?.tagName).toBe('INPUT');
-  } finally {
-    vi.unstubAllGlobals();
+  media('720', '1100');
+  await start({ create_folder: () => 'f9', project_tree: newFolder });
+  expect(screen.queryByRole('tree')).toBeNull();
+  await openBox();
+  type(`> ${t(label)}`);
+  key('Enter');
+  await waitFor(() => expect(document.activeElement?.closest('[role="tree"]')).toBeTruthy());
+  expect(document.activeElement?.tagName).toBe('INPUT');
+});
+
+const ON_ROW = ['command.trash', 'command.moveUp', 'command.moveDown', 'command.moveToFolder', 'command.rename'] as const;
+
+it('a command on the selected row names that row, and acts on it', async () => {
+  const { calls } = await start();
+  fireEvent.click(treeRow('Manuscript')); // folds it, and selects it, while d1 stays open
+  await openBox();
+  type('> move to trash');
+  expect(option(`${t('command.trash')} · Manuscript`)).toBeTruthy();
+  key('Enter');
+  await waitFor(() => expect(sent(calls, 'trash_node')).toHaveLength(1));
+  expect(sent(calls, 'trash_node')[0].args.id).toBe('f1');
+});
+
+it('names every command on the selected row, filtering on its own words only', async () => {
+  await start();
+  fireEvent.click(treeRow('3 · The night ferry'));
+  await screen.findByRole('heading', { name: '3 · The night ferry' });
+  await openBox();
+  type('>');
+  for (const label of ['command.trash', 'command.moveUp', 'command.moveToFolder', 'command.rename'] as const) {
+    expect(option(`${t(label)} · 3 · The night ferry`)).toBeTruthy();
   }
+  expect(option(t('command.newFolder'))).toBeTruthy(); // not on the row itself
+  type('> ferry');
+  expect(rows()).toHaveLength(0);
+});
+
+it.each([['a missing item', 'gone'], ['nothing', null]])('offers no command on a row when %s is selected', async (_, id) => {
+  if (id) {
+    await start();
+    fireEvent.click(document.querySelector(`[data-id="${id}"]`)!);
+    screen.getByRole('button', { name: t('search.label') }).focus();
+  } else {
+    mock();
+    render(<Project opened={{ ...opened, firstDocument: null }} onBack={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: t('project.newNote') }).disabled).toBe(false));
+  }
+  await openBox();
+  type('>');
+  const all = rows().join('|');
+  for (const label of ON_ROW) expect(all).not.toContain(t(label));
+  expect(all).toContain(t('command.newFolder'));
+});
+
+it.each(['command.newFolder', 'command.rename', 'command.newDocument', 'command.newNote', 'command.newPlace'] as const)(
+  '%s puts the floating panel away, so the name box shows', async (label) => {
+    for (const widths of [['1100'], ['720', '1100']]) {
+      media(...widths);
+      await start({ create_folder: () => 'f9', create_document: () => 'f9', create_note: () => 'd2', create_profile: () => 'd2', project_tree: newFolder });
+      key('\\', { ctrlKey: true });
+      await waitFor(() => expect(document.activeElement).toBe(panel()));
+      await openBox();
+      type(`> ${t(label)}`);
+      key('Enter');
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: t('panel.name') })).toBeNull());
+      if (label !== 'command.newNote' && label !== 'command.newPlace') {
+        await waitFor(() => expect(document.activeElement?.closest('[role="tree"]')).toBeTruthy());
+      }
+      cleanup();
+      clearMocks();
+    }
+  });
+
+it('does not open while the app is busy', async () => {
+  let release = () => {};
+  const { calls } = await start({ create_note: () => new Promise((done) => { release = () => done('d2'); }) });
+  fireEvent.click(screen.getByRole('button', { name: t('project.newNote') }));
+  await waitFor(() => expect(sent(calls, 'create_note')).toHaveLength(1));
+  ctrlO();
+  expect(screen.queryByRole('dialog', { name: t('switcher.label') })).toBeNull();
+  release();
+});
+
+it('is gone when the view changes', async () => {
+  await start();
+  await openBox();
+  await act(() => runCommand('project.showTrash'));
+  fireEvent.click(await screen.findByRole('button', { name: t('trash.backToProject') }));
+  await screen.findByRole('tree');
+  expect(screen.queryByRole('dialog', { name: t('switcher.label') })).toBeNull();
+});
+
+it('a held Enter chooses once and types nothing into the text', async () => {
+  const { calls } = await start();
+  await openBox();
+  type('night');
+  key('Enter', { repeat: true });
+  expect(dialog()).toBeTruthy();
+  key('Enter');
+  expect(screen.queryByRole('dialog', { name: t('switcher.label') })).toBeNull();
+  expect(key('Enter', { repeat: true })).toBe(false);
+  fireEvent.keyUp(document.activeElement!, { key: 'Enter' });
+  await screen.findByRole('heading', { name: '3 · The night ferry' });
+  expect(sent(calls, 'read_document')).toHaveLength(2);
+  expect(fireEvent.keyDown(document.body, { key: 'Enter', repeat: true })).toBe(true); // let go of again
+});
+
+it.each([['stays on the same item', ['d2', 'p1'], 'Vila do Cais'], ['goes to the first row when that item is gone', ['d2', 'n9'], '3 · The night ferry']])(
+  'when the rows change under it, the highlight %s', async (_, later, expected) => {
+    let answer = (_v: unknown) => {};
+    let asked = 0;
+    await start({ project_view: () => (++asked < 3 ? { recent: ['p1', 'd2'], panelOpen: false } : new Promise((done) => { answer = done; })) });
+    await openBox();
+    await waitFor(() => expect(lit()).toContain('Vila do Cais'));
+    key('Escape');
+    await openBox(); // shows what it had, then what has changed since
+    expect(lit()).toContain('Vila do Cais');
+    await waitFor(() => expect(asked).toBeGreaterThan(2));
+    await act(async () => { answer({ recent: later, panelOpen: false }); });
+    await waitFor(() => expect(rows()[0]).toContain('3 · The night ferry'));
+    expect(lit()).toContain(expected);
+  });
+
+it('cuts a long heading between letters, not through one', async () => {
+  await start({ project_entries: () => [{ id: 'p1', names: [], headings: [{ text: `${'x'.repeat(199)}😀tail`, nth: 0 }] }] });
+  await openBox();
+  type('xxx');
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]).toContain('x😀heading in');
+});
+
+it('calls the Trash view by what it does', async () => {
+  await start();
+  await openBox();
+  type('> trash');
+  expect(option(t('command.showTrash'))).toBeTruthy();
+  expect(screen.getByRole('button', { name: t('project.trashLink', { n: 0 }), hidden: true })).toBeTruthy();
 });
