@@ -197,8 +197,14 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', away); };
   }, [where]);
 
+  // To the first of these still on screen, otherwise to the text at its cursor.
+  const handBack = (...to: (HTMLElement | null)[]) => {
+    const el = to.find(usable);
+    if (!el || el.classList.contains('ProseMirror')) editorRef.current?.focusNow();
+    else el.focus({ preventScroll: true });
+  };
   const toggleDrawer = () => {
-    if (drawer) { closeDrawer(); return; }
+    if (drawer && !searchShown) { closeDrawer(); return; }
     if (floats && panelWanted.current) void setPanel(false); // one thing over the page at a time
     setSearchUp(false);
     layers.current++;
@@ -215,9 +221,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   }, [pid]);
 
   const setPanel = async (show: boolean) => {
-    if (show && !panelWanted.current) cameFrom.current = document.activeElement as HTMLElement | null;
     layers.current++;
-    if (show && live.current.floats) { setSearchUp(false); setDrawer(false); } // one thing over the page at a time
     panelWanted.current = show;
     const { mode: askedIn, tight: askedTight } = live.current;
     // The index then has the latest words. A failed save shows its own banner, and the panel what was saved before.
@@ -227,40 +231,41 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       panelWanted.current = live.current.panelShown;
       return;
     }
-    if (!show) {
-      if (panelRef.current?.contains(document.activeElement)) {
-        const from = live.current.floats && usable(cameFrom.current) ? cameFrom.current : panelBtn.current;
-        if (usable(from)) from.focus({ preventScroll: true });
-        else editorRef.current?.focus();
+    if (!show) setPreview(null); // the Drawer hands the focus back
+    if (show && live.current.floats) {
+      // What it replaces goes only now that it has the focus, and leaves it its own way back.
+      const a = document.activeElement as HTMLElement | null;
+      if (!panelRef.current?.contains(a)) {
+        cameFrom.current = a?.closest('.search-over') ? searchCame.current : a?.closest('.project-drawer') ? drawerBtn.current : a;
       }
-      setPreview(null);
+      flushSync(() => setFloating(true));
+      flushSync(() => { setSearchUp(false); setDrawer(false); });
+      return;
     }
-    if (live.current.floats) { setFloating(show); return; }
+    if (live.current.floats) { setFloating(false); return; }
     panelTouched.current = true;
     setDocked(show);
     setPanelOpen(pid, show).catch(() => {}); // only how the project opens next time depends on it
   };
   const togglePanel = useRef(() => {});
-  togglePanel.current = () => { setDrawer(false); void setPanel(!panelWanted.current); };
+  togglePanel.current = () => { void setPanel(!panelWanted.current); };
   const openSearch = useRef(() => {});
   openSearch.current = () => {
     layers.current++;
-    if (floats && panelWanted.current) void setPanel(false); // one thing over the page at a time
-    if (!searchRef.current?.contains(document.activeElement)) searchCame.current = document.activeElement as HTMLElement | null;
+    const a = document.activeElement as HTMLElement | null;
+    if (!searchRef.current?.contains(a)) searchCame.current = floats && panelRef.current?.contains(a) ? cameFrom.current : a;
     flushSync(() => { setSearching(true); setSearchUp(overlay); setSearchAway(false); });
     const box = searchRef.current?.querySelector('input');
     box?.focus();
     box?.select();
+    if (floats && panelWanted.current) void setPanel(false); // one thing over the page at a time, once the box has the focus
   };
   const closeSearch = () => {
     const a = document.activeElement;
     const had = a === document.body || !!searchRef.current?.contains(a);
     layers.current++;
     flushSync(() => setSearching(false));
-    if (!had) return;
-    const back = searchCame.current;
-    if (usable(back)) back.focus({ preventScroll: true });
-    else editorRef.current?.focus();
+    if (had) handBack(searchCame.current);
   };
   useEffect(() => { setSearchUp(false); }, [mode, narrow]);
   const openSwitcher = useRef(() => {});
@@ -733,7 +738,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const navHidden = mode === 'write' || searchShown || (narrow && !drawer);
   // Or a popover in a tree that is out of sight would take the next Escape.
   useEffect(() => { if (navHidden) { setWhere(false); setKindMenu(false); } }, [navHidden]);
-  const escTaken = !!(where || moving || naming || listing || renamingId || kindMenu || switcher);
+  const escTaken = !!(where || moving || naming || listing || kindMenu || switcher);
   const onRename = (id: string, title: string | null) => {
     setRenamingId(null);
     const f = find(live.current.tree, id);
@@ -827,7 +832,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       {searching && (
         <Drawer
           ref={searchRef} over={overlay} hidden={!searchShown} scrim={narrow && searchShown} role="search" label={t('search.label')}
-          className={overlay ? 'search-side search-over' : 'search-side'} blocked={escTaken} onClose={closeSearch}
+          className={overlay ? 'search-side search-over' : 'search-side'} blocked={escTaken} onClose={closeSearch} back={() => handBack(searchCame.current)}
         >
           <SearchPane
             project={pid} find={findItem} current={selectedId} beforeSearch={beforeSearch} onClose={closeSearch}
@@ -841,6 +846,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
       <Drawer
         ref={drawerRef} over={narrow && !write} hidden={navHidden} scrim={narrow && !write && drawer} label={t('project.nav')}
         className={narrow && !write ? 'project-drawer' : 'project-side'} blocked={escTaken} onClose={closeDrawer}
+        back={searchShown ? undefined : () => handBack(drawerBtn.current)} // search in its place takes the focus itself
       >
         {navEl}
       </Drawer>
@@ -914,6 +920,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         <Drawer
           ref={panelRef} over={floats} scrim={floats && (narrow || !write)} role="complementary" label={t('panel.name')}
           className={floats ? 'side side-over' : 'side'} blocked={escTaken} onClose={() => void setPanel(false)}
+          back={() => handBack(floats ? cameFrom.current : null, panelBtn.current)}
         >
           <SidePanel
             project={pid} itemId={openId} itemType={doc?.itemType} preview={preview} version={version} find={findItem}

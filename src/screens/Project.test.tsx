@@ -3038,4 +3038,166 @@ describe('Write, narrow windows and phones', () => {
     await act(() => runCommand('editor.toggleMode'));
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  const frames = () => act(() => new Promise<void>((done) => { setTimeout(done, 80); }));
+  const chapter = () => document.querySelector('.editor-body')!.textContent;
+  const openers = {
+    search: () => act(() => runCommand('search.open')),
+    panel: () => act(() => runCommand('panel.toggle')),
+    tree: (user: ReturnType<typeof userEvent.setup>) => user.click(barButton(t('project.showTree'))),
+  };
+  const layer = { search: () => screen.queryByRole('dialog', { name: t('search.label') }), panel: sidePanel, tree: treeDrawer };
+  type Layer = keyof typeof openers;
+
+  it.each<[string, Layer, Layer, string[], boolean]>([
+    ['wide Write', 'search', 'panel', [], true],
+    ['wide Write', 'panel', 'search', [], true],
+    ['narrow Write', 'search', 'panel', [NARROW_Q, TIGHT_Q], true],
+    ['narrow Write', 'panel', 'search', [NARROW_Q, TIGHT_Q], true],
+    ['a narrow window', 'search', 'panel', [NARROW_Q, TIGHT_Q], false],
+    ['a narrow window', 'panel', 'search', [NARROW_Q, TIGHT_Q], false],
+    ['a narrow window', 'search', 'tree', [NARROW_Q, TIGHT_Q], false],
+    ['a narrow window', 'tree', 'search', [NARROW_Q, TIGHT_Q], false],
+    ['a narrow window', 'panel', 'tree', [NARROW_Q, TIGHT_Q], false],
+    ['a narrow window', 'tree', 'panel', [NARROW_Q, TIGHT_Q], false],
+  ])('in %s, %s -> %s -> back keeps the focus in the layer and the typing out of the chapter', async (_, first, second, queries, write) => {
+    widths(...queries);
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    if (write) await act(() => runCommand('editor.toggleMode'));
+    const before = chapter();
+    act(() => bodyBox().focus());
+    for (const name of [first, second, first]) {
+      await openers[name](user);
+      await frames();
+      expect(layer[name]()?.contains(document.activeElement), name).toBe(true);
+      await user.keyboard('storm');
+      expect(chapter()).toBe(before);
+    }
+  });
+
+  it('search stays, with the focus, until the panel comes up', async () => {
+    widths(NARROW_Q, TIGHT_Q);
+    let saved!: () => void;
+    const gate = new Promise<void>((done) => { saved = done; });
+    mock({ ...noPanel, save_document: async () => { await gate; return null; }, search_project: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.type(bodyBox(), '!');
+    await act(() => runCommand('search.open'));
+    await act(() => runCommand('panel.toggle'));
+    expect(layer.search()?.contains(document.activeElement)).toBe(true);
+    await act(async () => saved());
+    await waitFor(() => expect(sidePanel()?.contains(document.activeElement)).toBe(true));
+    expect(searchLayer()).toBeNull();
+  });
+
+  it('the tree drawer stays until the panel comes up, and the panel gives the focus back to its button', async () => {
+    widths(NARROW_Q, TIGHT_Q);
+    let saved!: () => void;
+    const gate = new Promise<void>((done) => { saved = done; });
+    mock({ ...noPanel, save_document: async () => { await gate; return null; } });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.type(bodyBox(), '!');
+    await openers.tree(user);
+    await act(() => runCommand('panel.toggle'));
+    expect(treeDrawer()?.contains(document.activeElement)).toBe(true);
+    await act(async () => saved());
+    await waitFor(() => expect(sidePanel()?.contains(document.activeElement)).toBe(true));
+    expect(treeDrawer()).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(document.activeElement).toBe(barButton(t('project.showTree')));
+  });
+
+  it('a panel that took the place of search gives the focus back to what search came from', async () => {
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    const body = bodyBox();
+    act(() => body.focus());
+    await act(() => runCommand('search.open'));
+    await act(() => runCommand('panel.toggle'));
+    await user.keyboard('{Escape}');
+    await frames();
+    expect(document.activeElement).toBe(body);
+  });
+
+  it('search that took the place of the panel gives the focus back to what the panel came from', async () => {
+    widths(NARROW_Q, TIGHT_Q);
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.click(barButton(t('panel.name')));
+    await act(() => runCommand('search.open'));
+    await user.keyboard('{Escape}');
+    await frames();
+    expect(document.activeElement).toBe(barButton(t('panel.name')));
+  });
+
+  it('a rename box out of sight does not take the Escape', async () => {
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    await act(() => runCommand('project.rename')); // the box is made in the hidden tree
+    await act(() => runCommand('panel.toggle'));
+    await user.keyboard('{Escape}');
+    expect(sidePanel()).toBeNull();
+  });
+
+  it('Ctrl+E straight after opening a floating panel leaves the focus in the text', async () => {
+    widths(TIGHT_Q);
+    mock({ links_to: () => [] });
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.click(barButton(t('panel.name')));
+    await act(() => runCommand('editor.toggleMode'));
+    await frames();
+    expect(document.activeElement).toBe(bodyBox());
+  });
+
+  it('a floating panel the window has widened away gives the focus to its button', async () => {
+    const resize = widths(TIGHT_Q);
+    mock(noPanel);
+    const user = userEvent.setup();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await user.click(barButton(t('panel.name')));
+    await resize();
+    expect(document.activeElement).toBe(barButton(t('panel.name')));
+  });
+
+  it('search the window has narrowed away gives the focus back to the text', async () => {
+    const resize = widths();
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('editor.toggleMode'));
+    const body = bodyBox();
+    act(() => body.focus());
+    await act(() => runCommand('search.open'));
+    await resize(NARROW_Q, TIGHT_Q);
+    await frames();
+    expect(searchLayer()).toBeNull();
+    expect(document.activeElement).toBe(body);
+  });
+
+  it('an accent ended with key code 229 leaves search open', async () => {
+    mock();
+    render(<Project opened={opened()} onBack={vi.fn()} />);
+    await shown();
+    await act(() => runCommand('search.open'));
+    fireEvent.keyDown(searchBox(), { key: 'Escape', keyCode: 229 });
+    expect(searchLayer()).toBeTruthy();
+  });
 });

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { endsAccent } from '../app/platform';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { holdShortcuts, type Command } from '../app/commands';
 import type { Entry, Place } from '../app/core';
@@ -107,8 +108,8 @@ export default function QuickSwitcher({ commands, items, entries, recent, openId
 
   const escape = dialogKeys(onClose);
   const keys = (e: React.KeyboardEvent<HTMLElement>) => {
-    // Enter or Escape that ends an accent does that and nothing more, here or below. 229: WebKit's last key of one.
-    if (e.nativeEvent.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+    // Enter or Escape that ends an accent does that and nothing more, here or below.
+    if (endsAccent(e.nativeEvent)) { e.stopPropagation(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (rows.length) setLit(rows[(at + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length].key);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+import { endsAccent } from '../app/platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { searchItem, searchProject, type Hit, type ItemType, type Place } from '../app/core';
 import { friendlyMessage } from '../app/errors';
@@ -82,7 +83,7 @@ export default function SearchPane({ project, find, current, beforeSearch, onOpe
   }, [all]);
 
   const keys = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
+    if (endsAccent(e.nativeEvent)) return;
     if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
     if (e.key === 'Enter' && e.target === input.current) { e.preventDefault(); void run(value, true); return; }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

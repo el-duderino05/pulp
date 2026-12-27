@@ -141,8 +141,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     },
     commitTitle: () => { titleRef.current?.commit(); factsRef.current?.commitDraft(); },
     renameTitle: (title) => titleRef.current?.rename(title),
-    focus: () => { editor?.commands.focus(); },
-    focusNow: () => { editor?.view.focus(); }, // at once, with the selection: a command may follow straight away
+    focus: () => { editor?.view.focus(); editor?.commands.scrollIntoView(); }, // at once: commands.focus() waits a frame, and takes it from a layer opened since
+    focusNow: () => { if (editor && !editor.isDestroyed) editor.view.focus(); }, // with the selection, without scrolling to it
     select: (place) => {
       if (!editor) return false;
       const { view } = editor;
