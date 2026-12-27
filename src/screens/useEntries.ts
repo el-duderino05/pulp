@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { projectEntries, projectView, type Entry, type TreeNode } from '../app/core';
 import { fuzzyMatch } from '../app/fuzzy';
 import type { LinkChoice } from '../editor/links';
@@ -30,11 +30,18 @@ export function rank(items: Map<string, LinkChoice>, entries: Map<string, Entry>
 export function useEntries(project: string, tree: TreeNode[], openId: string | null) {
   const [entries, setEntries] = useState<Map<string, Entry>>(() => new Map());
   const [recent, setRecent] = useState<string[]>([]);
+  const loads = useRef(0);
   const load = useCallback(async () => {
-    await Promise.all([
-      projectEntries(project).then((list) => setEntries(new Map(list.map((entry) => [entry.id, entry])))),
-      projectView(project).then((view) => setRecent(view.recent)),
-    ]);
+    const mine = ++loads.current;
+    const latest = () => mine === loads.current; // an older call may answer, or fail, after a newer one
+    try {
+      await Promise.all([
+        projectEntries(project).then((list) => { if (latest()) setEntries(new Map(list.map((entry) => [entry.id, entry]))); }),
+        projectView(project).then((view) => { if (latest()) setRecent(view.recent); }),
+      ]);
+    } catch (e) {
+      if (latest()) throw e;
+    }
   }, [project]);
   const items = useMemo(() => linkable(tree), [tree]);
   const find = useCallback((id: string) => items.get(id) ?? null, [items]);

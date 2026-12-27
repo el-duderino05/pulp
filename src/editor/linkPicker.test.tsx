@@ -66,6 +66,7 @@ const list = () => screen.queryByRole('listbox', { name: 'Link to' });
 const options = () => within(list()!).getAllByRole('option').map((o) => o.querySelector('.picker-title')!.textContent);
 const chosen = () => within(list()!).getByRole('option', { selected: true }).querySelector('.picker-title')!.textContent;
 const field = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Link to' });
+const said = () => document.querySelector('[aria-live="polite"][aria-atomic="true"]')!.textContent;
 const ana = `[Ana Ferreira](pulp:${ANA})`;
 const FOUR = ['New character “Rui”', 'New place “Rui”', 'New item “Rui”', 'New note “Rui”'];
 
@@ -127,7 +128,7 @@ describe('[[ in the text', () => {
   it('matches other names', async () => {
     const m = await mount('', { names: { [ANA]: ['Nana'] } });
     m.type('[[nan');
-    expect(options()[0]).toBe('Ana Ferreira');
+    expect(options()).toEqual(['Ana Ferreira']);
     m.key('Enter');
     expect(m.text()).toBe(ana);
   });
@@ -162,6 +163,72 @@ describe('[[ in the text', () => {
     expect(list()).toBeTruthy();
     away(m);
     expect(list()).toBeNull();
+  });
+
+  it('a second [[ starts the list again there', async () => {
+    const m = await mount('');
+    m.type('[[Rui went home. [[');
+    m.type('ana');
+    expect(options()[0]).toBe('Ana Ferreira');
+    m.key('Enter');
+    expect(m.editor.state.doc.textContent).toBe('[[Rui went home. Ana Ferreira');
+  });
+
+  it('a sentence after [[ closes the list at its sixth word when nothing matches', async () => {
+    const m = await mount('');
+    m.type('[[he went home to sleep ');
+    expect(list()).toBeTruthy();
+    m.type('a');
+    expect(list()).toBeNull();
+    m.key('Enter');
+    expect(m.editor.state.doc.childCount).toBe(2);
+    expect(m.links.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['.', '!', '?', '…', '. '])('Enter after a sentence ending in "%s" is a new paragraph', async (end) => {
+    const m = await mount('');
+    m.type(`[[Rui left${end}`);
+    expect(options()).toHaveLength(4);
+    expect(within(list()!).queryByRole('option', { selected: true })).toBeNull();
+    expect(m.editor.view.dom.hasAttribute('aria-activedescendant')).toBe(false);
+    m.key('Enter');
+    expect(m.links.create).not.toHaveBeenCalled();
+    expect(m.editor.state.doc.childCount).toBe(2);
+    expect(list()).toBeNull();
+  });
+
+  it.each([['ArrowDown', 'character'], ['ArrowUp', 'note']])('%s still chooses a row after a full stop', async (key, kind) => {
+    const m = await mount('');
+    m.type('[[Rui Jr.');
+    m.key(key);
+    m.key('Enter');
+    expect(m.links.create.mock.calls).toEqual([[kind, 'Rui Jr.']]);
+  });
+
+  it('a full stop inside a name changes nothing', async () => {
+    const m = await mount('');
+    m.type('[[Dr. Rui');
+    expect(chosen()).toBe('New character “Dr. Rui”');
+  });
+
+  it('a match is chosen also when the query ends in a full stop or has many words', async () => {
+    const m = await mount('', { names: { [ANA]: ['The girl who came by sea.'] } });
+    m.type('[[the girl who came by sea.');
+    expect(chosen()).toBe('Ana Ferreira');
+  });
+
+  it('keeps the chosen item when the list is read again, or takes the first when it is gone', async () => {
+    const m = await mount('');
+    m.type('[[an');
+    m.key('ArrowDown');
+    const all = m.links.choices('an');
+    const reread = (now: LinkChoice[]) => { m.links.choices = () => now; act(() => m.editor.view.dispatch(m.editor.state.tr)); };
+    reread([all[2], all[0], all[1]]);
+    expect(chosen()).toBe('5 · Ana alone');
+    reread([all[2], all[0]]);
+    expect(chosen()).toBe('Inês Santana');
+    m.key('Enter');
+    expect(m.text()).toBe(`[Inês Santana](pulp:${INES})`);
   });
 
   it('stays open up to 60 characters', async () => {
@@ -254,6 +321,35 @@ describe('the Ctrl+K box', () => {
     expect(m.editor.view.hasFocus()).toBe(true);
     act(() => { m.editor.commands.undo(); });
     expect(m.text()).toBe('The **last** man off');
+  });
+
+  it('typing on after choosing never replaces the words', async () => {
+    const m = await mount('The boy ran');
+    for (const [query, from, to] of [['ana', 5, 8], ['www.tides.example', 9, 12]] as const) {
+      m.cursor(from, to);
+      m.box();
+      fireEvent.change(field(), { target: { value: query } });
+      fireEvent.keyDown(field(), { key: 'Enter' });
+      expect([m.editor.state.selection.from, m.editor.state.selection.to]).toEqual([to, to]);
+    }
+    m.type('s');
+    expect(m.text()).toBe(`The [boy](pulp:${ANA}) [ran](https://www.tides.example)s`);
+  });
+
+  it('after Select all it links the text, as when it is selected by dragging', async () => {
+    const m = await mount('One\n\n<div>raw</div>\n\nTwo');
+    act(() => { m.editor.commands.selectAll(); });
+    m.box();
+    fireEvent.change(field(), { target: { value: 'ana' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    expect(m.text()).toBe(`[One](pulp:${ANA})\n\n<div>raw</div>\n\n[Two](pulp:${ANA})`);
+  });
+
+  it('the box takes a sentence as a name', async () => {
+    const m = await mount('');
+    m.box();
+    fireEvent.change(field(), { target: { value: 'He went home to sleep a while.' } });
+    expect(chosen()).toBe('New character “He went home to sleep a while.”');
   });
 
   it('with nothing selected it inserts the title', async () => {
@@ -436,6 +532,35 @@ describe('making an item from the list', () => {
     expect(m.text()).toBe(`[Rui](pulp:${RUI}) and ${ana}`);
   });
 
+  it('from the box: typing on leaves the words and their link alone', async () => {
+    const m = await mount('The boy ran');
+    m.cursor(5, 8);
+    m.box();
+    fireEvent.change(field(), { target: { value: 'Rui' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    m.type('girl');
+    await m.made(RUI);
+    expect(m.text()).toBe(`The [boy](pulp:${RUI})girl ran`);
+  });
+
+  it('from the box: links nothing when the words were changed, also over two paragraphs', async () => {
+    const m = await mount('The boy\n\nran off');
+    const make = () => {
+      m.cursor(5, 13);
+      m.box();
+      fireEvent.change(field(), { target: { value: 'Rui' } });
+      fireEvent.keyDown(field(), { key: 'Enter' });
+    };
+    make();
+    m.insert('u', 6);
+    await m.made(RUI);
+    expect(m.text()).toBe('The buoy\n\nran off');
+    act(() => m.editor.view.dispatch(m.editor.state.tr.delete(6, 7)));
+    make();
+    await m.made(RUI);
+    expect(m.text()).toBe(`The [boy](pulp:${RUI})\n\n[ran](pulp:${RUI}) off`);
+  });
+
   it('from the box: the selected words, or the title at the cursor with typing after it', async () => {
     const m = await mount('The boy ran ');
     m.cursor(5, 8);
@@ -483,19 +608,30 @@ describe('Change', () => {
 });
 
 describe('for screen readers', () => {
+  it('the place for its messages is there, empty, before the list opens', async () => {
+    const m = await mount('');
+    const place = m.container.querySelector('[aria-live="polite"][aria-atomic="true"]')!;
+    expect(place.textContent).toBe('');
+    m.type('[[an');
+    expect(place.textContent).toBe('3 results');
+    expect(m.container.contains(place)).toBe(true);
+    m.key('Escape');
+    expect(place.textContent).toBe('');
+  });
+
   it('announces its count, and the editor names the chosen row while the list is open', async () => {
     const m = await mount('');
     const dom = m.editor.view.dom;
     m.type('[[an');
-    expect(screen.getByRole('status').textContent).toBe('3 results');
+    expect(said()).toBe('3 results');
     expect(document.getElementById(dom.getAttribute('aria-activedescendant')!)!.textContent).toContain('Ana Ferreira');
     expect(dom.getAttribute('aria-controls')).toBe(list()!.id);
     m.key('ArrowDown');
     expect(document.getElementById(dom.getAttribute('aria-activedescendant')!)!.textContent).toContain('Ana alone');
     m.type('a f');
-    expect(screen.getByRole('status').textContent).toBe('1 result');
+    expect(said()).toBe('1 result');
     m.key('Escape');
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(said()).toBe('');
     expect(dom.hasAttribute('aria-activedescendant')).toBe(false);
     expect(dom.hasAttribute('aria-controls')).toBe(false);
   });
@@ -511,7 +647,7 @@ describe('for screen readers', () => {
   it('says that there is no such item', async () => {
     const m = await mount('');
     m.type('[[Rui');
-    expect(screen.getByRole('status').textContent).toBe('No item called “Rui”. Make one and link to it:');
+    expect(said()).toBe('No item called “Rui”. Make one and link to it:');
   });
 });
 

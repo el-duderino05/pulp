@@ -15,29 +15,55 @@ function fold(text: string): { letters: string; at: number[] } {
   return { letters, at };
 }
 
+/** Where the words of `letters` begin. */
+function wordStarts(letters: string): number[] {
+  const starts: number[] = [];
+  let pos = 0;
+  let inWord = false;
+  for (const char of letters) {
+    if (!inWord) starts.push(pos);
+    inWord = /[\p{L}\p{N}]/u.test(char);
+    pos += char.length;
+  }
+  return starts;
+}
+
+/** `wanted` split into runs that each stand at the start of a word, in order; null when no split does. The earliest word and the longest run go first. */
+function runs(wanted: string, letters: string, starts: number[]): [number, number][] | null {
+  const failed = new Set<string>(); // or many like words would take for ever
+  const split = (done: number, from: number): [number, number][] | null => {
+    if (done === wanted.length) return [];
+    const next = starts.findIndex((start) => start >= from);
+    if (next < 0 || failed.has(`${done} ${next}`)) return null;
+    for (const start of starts.slice(next)) {
+      let length = 0;
+      while (done + length < wanted.length && letters[start + length] === wanted[done + length]) length++;
+      for (; length > 0; length--) {
+        const rest = split(done + length, start + length);
+        if (rest) return [[start, start + length], ...rest];
+      }
+    }
+    failed.add(`${done} ${next}`);
+    return null;
+  };
+  return split(0, 0);
+}
+
 /**
  * How well `query` fits `text`, and the parts of `text` that match; null when it does not. Accents and case don't matter.
- * Best first: the start of the text, the start of a word, inside a word, letters in order but apart.
+ * Best first: the start of the text, the start of a word, inside a word, the starts of several words in order
+ * (`anfer` fits "Ana Ferreira"; `rui` does not fit "Harbour lights", where the letters stand inside the words).
  */
 export function fuzzyMatch(query: string, text: string): { score: number; marks: [number, number][] } | null {
   const wanted = fold(query.trim()).letters;
   if (!wanted) return { score: 0, marks: [] };
   const { letters, at } = fold(text);
-  let inside = -1;
-  for (let i = letters.indexOf(wanted); i >= 0; i = letters.indexOf(wanted, i + 1)) {
-    if (i === 0 || !/[\p{L}\p{N}]$/u.test(letters.slice(0, i))) return { score: i === 0 ? 4 : 3, marks: [[at[i], at[i + wanted.length]]] };
-    if (inside < 0) inside = i;
-  }
-  if (inside >= 0) return { score: 2, marks: [[at[inside], at[inside + wanted.length]]] };
-  const marks: [number, number][] = [];
-  let from = 0;
-  for (const letter of wanted) {
-    const i = letters.indexOf(letter, from);
-    if (i < 0) return null;
-    from = i + letter.length;
-    const last = marks[marks.length - 1];
-    if (last?.[1] === at[i]) last[1] = at[from];
-    else marks.push([at[i], at[from]]);
-  }
-  return { score: 1, marks };
+  const marks = (found: [number, number][]) => found.map(([from, to]): [number, number] => [at[from], at[to]]);
+  const starts = wordStarts(letters);
+  const start = starts.find((i) => letters.startsWith(wanted, i));
+  if (start !== undefined) return { score: start === 0 ? 4 : 3, marks: marks([[start, start + wanted.length]]) };
+  const inside = letters.indexOf(wanted);
+  if (inside >= 0) return { score: 2, marks: marks([[inside, inside + wanted.length]]) };
+  const apart = runs(wanted.replace(/\s/g, ''), letters, starts); // a space is not one of the letters
+  return apart && { score: 1, marks: marks(apart) };
 }

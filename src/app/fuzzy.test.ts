@@ -15,13 +15,26 @@ describe('fuzzyMatch', () => {
     expect(marked('ine', apart)).toEqual(['Inê'.normalize('NFD')]);
   });
 
-  it('matches letters in order but apart', () => {
+  it('matches letters that stand apart when every run of them begins a word', () => {
     expect(marked('anfer', 'Ana Ferreira')).toEqual(['An', 'Fer']);
+    expect(marked('an fer', 'Ana Ferreira')).toEqual(['An', 'Fer']);
     expect(fuzzyMatch('feran', 'Ana Ferreira')).toBeNull();
+    expect(fuzzyMatch('rui', 'Harbour lights')).toBeNull();
+    expect(fuzzyMatch('anrei', 'Ana Ferreira')).toBeNull();
   });
 
-  it('start of the text beats start of a word, then the inside of a word, then scattered letters', () => {
-    const scores = ['Ana Ferreira', '5 · Ana alone', 'Banana', 'A new day'].map((text) => score('ana', text));
+  it('finds such runs also when the first or the longest try leads nowhere', () => {
+    expect(marked('anfe', 'Ana Nf Fe')).toEqual(['An', 'Fe']);
+    expect(marked('anfe', 'An Anf E')).toEqual(['Anf', 'E']); // not the first word
+    expect(marked('anfe', 'Anf Fe')).toEqual(['An', 'Fe']); // not the longest run
+  });
+
+  it('gives up quickly on a text of many like words', () => {
+    expect(fuzzyMatch(`${'a'.repeat(60)}b`, 'aaa '.repeat(60))).toBeNull();
+  });
+
+  it('start of the text beats start of a word, then the inside of a word, then the starts of words', () => {
+    const scores = ['Ana Ferreira', '5 · Ana alone', 'Banana', 'A new age'].map((text) => score('ana', text));
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
     expect(new Set(scores).size).toBe(4);
   });

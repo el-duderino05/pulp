@@ -49,10 +49,9 @@ export default function LinkPicker({ editor, host }: { editor: Editor; host: Lin
   const { view } = editor;
   const picker = pickerKey.getState(editor.state);
   const mode = picker?.mode;
-  const rows = picker ? pickerRows(picker, host) : [];
+  const { rows, active } = picker ? pickerRows(picker, host) : { rows: [], active: -1 };
   const shown = mode === 'box' || rows.length > 0;
-  const active = Math.min(picker?.active ?? 0, rows.length - 1);
-  const activeId = rows.length ? `${listId}-${active}` : undefined;
+  const activeId = active >= 0 ? `${listId}-${active}` : undefined;
 
   useEffect(() => {
     // As in LinkCard. The text after `[[` is part of the list; the box is on its own.
@@ -104,38 +103,42 @@ export default function LinkPicker({ editor, host }: { editor: Editor; host: Lin
     return () => { dom.removeAttribute('aria-controls'); dom.removeAttribute('aria-activedescendant'); };
   }, [view, mode, listId, activeId]);
 
-  if (!picker || !shown) return null;
-  const name = picker.query.trim();
+  const name = picker?.query.trim() ?? '';
   const making = rows[0]?.kind === 'new';
   const none = t('picker.none', { name });
+  const count = making ? none : rows.length === 1 ? t('list.one') : t('list.count', { n: rows.length });
+  // Always there, or a screen reader would miss the first message. No role="status": the screen has its own.
+  const said = <p className="sr-only" aria-live="polite" aria-atomic="true">{picker && shown ? count : ''}</p>;
+  if (!picker || !shown) return said;
 
   return (
-    <div ref={box} className="picker" onMouseDown={(e) => { if (e.target !== input.current) e.preventDefault(); }}>
-      {mode === 'box' && (
-        <div className="picker-field">
-          <SearchIcon />
-          <input
-            ref={input} type="text" role="combobox" aria-label={t('picker.label')} aria-autocomplete="list" aria-expanded={rows.length > 0}
-            aria-controls={listId} aria-activedescendant={activeId} autoComplete="off" spellCheck={false} value={picker.query}
-            onChange={(e) => setQuery(view, e.target.value)}
-            onKeyDown={(e) => { if (pickerKeys(view, host, e.nativeEvent)) e.preventDefault(); }} // the screen's own Escape must not also act
-          />
+    <>
+      {said}
+      <div ref={box} className="picker" onMouseDown={(e) => { if (e.target !== input.current) e.preventDefault(); }}>
+        {mode === 'box' && (
+          <div className="picker-field">
+            <SearchIcon />
+            <input
+              ref={input} type="text" role="combobox" aria-label={t('picker.label')} aria-autocomplete="list" aria-expanded={rows.length > 0}
+              aria-controls={listId} aria-activedescendant={activeId} autoComplete="off" spellCheck={false} value={picker.query}
+              onChange={(e) => setQuery(view, e.target.value)}
+              onKeyDown={(e) => { if (pickerKeys(view, host, e.nativeEvent)) e.preventDefault(); }} // the screen's own Escape must not also act
+            />
+          </div>
+        )}
+        {making && <p className="picker-none" aria-hidden="true">{none}</p>}
+        <div ref={list} role="listbox" tabIndex={-1} id={listId} aria-label={t('picker.label')}>
+          {rows.map((row, i) => {
+            const { Icon, title, folder } = look(row, name);
+            return (
+              <div key={i} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="picker-option" onClick={() => choose(view, host, row)}>
+                <Icon />{title}{folder && <span className="picker-folder">{folder}</span>}
+              </div>
+            );
+          })}
         </div>
-      )}
-      <p role="status" className={making ? 'picker-none' : 'sr-only'}>
-        {making ? none : rows.length === 1 ? t('list.one') : t('list.count', { n: rows.length })}
-      </p>
-      <div ref={list} role="listbox" tabIndex={-1} id={listId} aria-label={t('picker.label')}>
-        {rows.map((row, i) => {
-          const { Icon, title, folder } = look(row, name);
-          return (
-            <div key={i} id={`${listId}-${i}`} role="option" aria-selected={i === active} className="picker-option" onClick={() => choose(view, host, row)}>
-              <Icon />{title}{folder && <span className="picker-folder">{folder}</span>}
-            </div>
-          );
-        })}
+        {!making && rows.length > 0 && <p className="picker-keys">{t('picker.keys').split(' · ').map((key) => <span key={key}>{key}</span>)}</p>}
       </div>
-      {!making && rows.length > 0 && <p className="picker-keys">{t('picker.keys').split(' · ').map((key) => <span key={key}>{key}</span>)}</p>}
-    </div>
+    </>
   );
 }
