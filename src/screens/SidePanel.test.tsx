@@ -169,6 +169,16 @@ describe('the preview', () => {
     expect(vi.mocked(props.openWeb).mock.calls).toEqual([['https://tides.example/a']]);
   });
 
+  it('Ctrl+click follows a link once', async () => {
+    const { container, props } = open();
+    await screen.findByText('He sailed.');
+    const [rui, , tides] = container.querySelectorAll('a');
+    fireEvent.click(rui, { ctrlKey: true });
+    fireEvent.click(tides, { ctrlKey: true });
+    expect(props.onPreview).toHaveBeenCalledTimes(1);
+    expect(props.openWeb).toHaveBeenCalledTimes(1);
+  });
+
   it('goes back to the list when its item disappears', async () => {
     const { props, again } = open();
     await screen.findByText('He sailed.');

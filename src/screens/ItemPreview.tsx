@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { EditorContent, useEditor } from '@tiptap/react';
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { readDocument, type DocumentView } from '../app/core';
 import { ArrowUpRightIcon, EyeIcon, WarningIcon } from '../components/Icons';
 import { itemLook } from '../components/itemLook';
@@ -15,10 +15,11 @@ import { useLoaded } from './useLoaded';
 function Body({ doc, host }: { doc: DocumentView; host: LinkFollower }) {
   const latest = useRef(host);
   latest.current = host;
+  const content = useMemo(() => parseBody(doc.body), [doc.body]); // not again with every letter typed beside it
   const editor = useEditor({
     editable: false,
     extensions: [...pulpExtensions(() => doc.itemType ?? 'document'), PulpLinks(() => latest.current)],
-    content: parseBody(doc.body),
+    content,
     editorProps: { attributes: { role: 'document', 'aria-label': doc.title } }, // TipTap would say textbox
   }, [doc.body]);
   useEffect(() => { if (editor) linksChanged(editor.view); }, [editor, host.find]);
