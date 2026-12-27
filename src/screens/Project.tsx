@@ -684,7 +684,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   useEffect(() => {
     let off: (() => void) | undefined;
     let gone = false;
-    let stuck = false;
+    // The next request quits only when the message has been up for two seconds with no request in between: someone still
+    // clicking has not read it. So a request also starts the two seconds again.
+    let shown: number | null = null;
+    const warn = () => { flushSync(() => setCloseSlow(true)); shown = performance.now(); };
     const handleClose = async () => {
       let saved = false;
       try { saved = await leaveDocument(); } catch { /* treated as a failed save */ }
@@ -710,18 +713,25 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     void getCurrentWindow().onCloseRequested(async (event) => {
       event.preventDefault();
       if (closing.current) {
-        if (!stuck) return;
+        if (shown === null) return;
+        const read = performance.now() - shown >= 2000;
+        warn();
+        if (!read) return;
         // What was written since goes first, but the save may be what is stuck.
-        await Promise.race([editorRef.current?.flush().catch(() => {}), new Promise((done) => setTimeout(done, 1000))]);
+        const again = quitAnyway.current;
+        const saved = await Promise.race([leaveDocument().catch(() => false), new Promise((done) => setTimeout(done, 1000))]);
+        if (!closing.current) return; // it ended meanwhile, and the window stayed for a reason that is showing
+        if (saved === false && !again) { quitAnyway.current = true; setError(t('editor.closeBlocked')); return; }
         await getCurrentWindow().destroy().catch((e) => setError(friendlyMessage(e)));
         return;
       }
       closing.current = true;
-      // Something may never answer, and it can be the save itself: say so, and let the next request quit.
-      const timer = setTimeout(() => { stuck = true; setCloseSlow(true); }, 5000);
+      // Something may never answer, and it can be the save itself: say so, and let a later request quit.
+      const timer = setTimeout(warn, 5000);
       try { await handleClose(); } finally {
         clearTimeout(timer);
-        closing.current = stuck = false;
+        closing.current = false;
+        shown = null;
         setCloseSlow(false);
       }
     }).then((u) => { if (gone) u(); else off = u; });
@@ -737,12 +747,17 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
     if (mayTake(was)) editorRef.current?.focus();
   }, [mode]);
 
+  const untaken = useRef(''); // the name of a snapshot that failed, for the next try
   const saveNamed = (name: string) => {
     setNaming(false);
+    untaken.current = name;
     void act(async () => {
       const id = live.current.openId;
-      if (!id || !(await leaveDocument())) return;
-      await takeSnapshot(pid, id, { kind: 'named', name });
+      if (!id) return;
+      const fail = (reason: string) => setError(t('snapshot.notTaken', { name, reason }));
+      if (!(await leaveDocument())) { fail(t('snapshot.textFirst')); return; }
+      try { await takeSnapshot(pid, id, { kind: 'named', name }); } catch (e) { fail(friendlyMessage(e)); return; }
+      untaken.current = '';
       clockRef.current?.snapshotTaken();
       setInfo(t('snapshot.saved'));
     });
@@ -1030,7 +1045,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
           onPick={switchTo} onCommand={switchCommand} onClose={closeSwitcher}
         />
       )}
-      {naming && <NameSnapshotDialog onSave={saveNamed} onCancel={() => setNaming(false)} />}
+      {naming && <NameSnapshotDialog initial={untaken.current} onSave={saveNamed} onCancel={() => { untaken.current = ''; setNaming(false); }} />}
       {listing && <SnapshotList rows={listing} onRestore={restore} onClose={() => setListing(null)} />}
       {moving && current && (
         <MoveDialog folders={foldersOf(tree)} currentId={current.parent?.id ?? null} onPick={moveTo} onCancel={() => setMoving(null)} />
