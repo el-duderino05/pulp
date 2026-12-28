@@ -4413,6 +4413,73 @@ describe('Write, narrow windows and phones', () => {
     expect(win.destroy).toHaveBeenCalledTimes(1);
   });
 
+  it('another name half entered after the message is saved by the calm request that quits over a stuck step', async () => {
+    const { calls, user } = await setupProfile({ rename_node: () => new Promise(() => {}) });
+    await rename(user, 'Chapter 2', 'Harbour{Enter}');
+    slowClock();
+    await ask();
+    await pass(7000);
+    let kept: string[][] = [];
+    win.destroy.mockImplementation(async () => { kept = sent(calls, 'save_profile_facts').map((c) => c.args.names.other); });
+    fireEvent.change(screen.getByPlaceholderText(t('profile.addName')), { target: { value: 'Aninhas' } });
+    await ask(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+    expect(kept).toEqual([['Aninhas']]);
+  });
+
+  it.each(['title', 'tree'])('quitting without refused text still waits for a name entered in the %s', async (where) => {
+    const renames = heldRenames();
+    const { calls, user } = await setup({ rename_node: renames.rename_node, save_document: refuse });
+    await user.type(bodyBox(), '!');
+    if (where === 'tree') await rename(user, 'Chapter 2', 'Storm');
+    slowClock();
+    await ask();
+    expect(alerts()).toContain(t('editor.closeBlocked'));
+    if (where === 'title') fireEvent.change(titleField(), { target: { value: 'Storm' } });
+    await pass(2000);
+    await ask(100);
+    expect(renamed(calls)).toEqual(['Storm']);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(writable()).toBe(false); // it is quitting: nothing typed now could be saved
+    await act(async () => { renames.jobs[0].ok(); });
+    await pass(100);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name refused while quitting without refused text stops the close once', async () => {
+    const renames = heldRenames();
+    const { user } = await setup({ rename_node: renames.rename_node, save_document: refuse });
+    await user.type(bodyBox(), '!');
+    slowClock();
+    await ask();
+    fireEvent.change(titleField(), { target: { value: 'Storm' } });
+    await pass(2000);
+    await ask(100);
+    await act(async () => { renames.jobs[0].fail(); });
+    await pass(100);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts().join()).toContain('Storm');
+    expect(writable()).toBe(true);
+    await pass(2000);
+    await ask(100);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a name that never answers while quitting without refused text does not hold the window for ever', async () => {
+    const { user } = await setup({ rename_node: () => new Promise(() => {}), save_document: refuse });
+    await user.type(bodyBox(), '!');
+    slowClock();
+    await ask();
+    fireEvent.change(titleField(), { target: { value: 'Storm' } });
+    await pass(2000);
+    await ask(5000);
+    expect(win.destroy).not.toHaveBeenCalled();
+    expect(alerts()).toContain(t('editor.closeWaiting'));
+    await pass(2000);
+    await ask(1000);
+    expect(win.destroy).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['save_document', 'take_snapshot'])('a named snapshot stopped by a refused %s says it was not taken and keeps its name', async (cmd) => {
     let refuse = true;
     const { calls, user } = await setup({ [cmd]: () => (refuse ? Promise.reject({ code: 'Locked', detail: '' }) : null) });
