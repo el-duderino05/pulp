@@ -148,6 +148,7 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
   const tell = (what: Warned) => { told.current.add(what); toldAt.current = performance.now(); setWarnings([...told.current]); };
   const untell = (what: Warned) => { if (told.current.delete(what)) setWarnings([...told.current]); };
   const saveFails = useRef(0);
+  const leftBehind = useRef<Promise<unknown> | null>(null); // the names a calm request chose not to wait for
   // The window is going, so no item takes typing, not even one that is drawn from now on. Only a failed close ends it.
   const [quitting, setQuitting] = useState(false);
   // Search stands in the tree's place. In Write or a narrow window it lies over the page instead, and can be out of
@@ -721,7 +722,10 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         if (stop) { tell(stop); setQuitting(false); }
       };
 
-      if (takeOver) flushSync(() => setQuitting(true)); // or what is typed during its one second would be lost
+      if (takeOver) {
+        editorRef.current?.commitTitle(); // before the lock: a locked item takes no half-entered name
+        flushSync(() => setQuitting(true)); // or what is typed during its one second would be lost
+      }
       enterName();
       const fails = saveFails.current;
       const saving = leaveDocument().catch(() => false);
@@ -730,14 +734,18 @@ export default function Project({ opened, onBack }: { opened: OpenedProject; onB
         ? Promise.race([saving, new Promise<boolean>((done) => setTimeout(() => done(saveFails.current === fails), 1000))])
         : saving);
       if (over()) return;
+      if (takeOver) leftBehind.current = renaming.current;
       if (!saved && !passed('text')) { end('text'); return; }
       if (lost.current.size && !passed('name')) { end('name'); return; }
       flushSync(() => setQuitting(true)); // before any wait, so nothing is typed after the last save check
-      if (saved && !takeOver) { // the rest can hang too, and a request that takes over has waited enough
-        await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
-        if (over()) return;
-        enterName();
-        await namesSettled();
+      if (!takeOver) { // the rest can hang too, and a request that takes over has waited enough
+        if (saved) {
+          await closeSnapshotRef.current(); // a failed snapshot only shows; the text is saved and the user asked to quit
+          if (over()) return;
+          enterName();
+        }
+        // Even when the text is given up a name can still be saved, unless it is one already known to be stuck.
+        if (saved || renaming.current !== leftBehind.current) await namesSettled();
         if (over()) return;
         if (lost.current.size && !passed('name')) { end('name'); return; } // entered since
       }
