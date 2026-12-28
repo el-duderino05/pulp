@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 import type { Editor as TiptapEditor } from '@tiptap/core';
-import { Selection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, Selection, TextSelection } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { saveDocument, type DocumentView } from '../app/core';
+import { saveDocument, type DocumentView, type Place } from '../app/core';
 import { itemLook } from '../components/itemLook';
 import ContextMenu from '../components/ContextMenu';
 import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, TrashIcon } from '../components/Icons';
@@ -13,7 +13,12 @@ import { t } from '../i18n/en';
 import { normalizeDoc, parseBody, serializeBody } from '../markdown';
 import { Autosaver, type SaveState } from './autosave';
 import { pulpExtensions } from './extensions';
+import { findPlace } from './findPlace';
 import FormatBar from './FormatBar';
+import LinkCard from './LinkCard';
+import LinkPicker from './LinkPicker.tsx'; // with its extension: linkPicker.ts has the same name where case doesn't count
+import { LinkPickerKeys, openBox, stopLinking } from './linkPicker';
+import { closeCard, linksChanged, openCard, PulpLinks, type LinkHost } from './links';
 import ProfileFacts, { type FactsHandle } from './ProfileFacts';
 import { nextTitle } from './profileTitle';
 import { ProfileSections, pruneEmptySections, sectionRanges } from './sections';
@@ -22,7 +27,10 @@ import { countWords } from './words';
 
 export type EditorHandle = {
   flush(): Promise<boolean>; commitTitle(): void; renameTitle(title: string): void;
-  focus(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+  focus(): void; focusNow(): void; dirty(): boolean; lock(locked: boolean): void; locked(): boolean;
+  select(place: Place): boolean; // and moves the focus to the text; false when the place is no longer there
+  link(): void; // Ctrl+K
+  linksChanged(): void; // items came or went, so other links may be broken now
 };
 
 // Body and facts save on their own; the screen hears about whichever is worse off.
@@ -33,6 +41,7 @@ type Props = {
   project: string;
   id: string;
   doc: DocumentView;
+  links: LinkHost;
   onState: (s: SaveState, error?: unknown) => void;
   onEdited: () => void;
   onWords: (n: number) => void; // debounced, at most every 500 ms
@@ -45,7 +54,7 @@ type Props = {
 const attributes = (title: string) => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': title });
 
 // One editor per document: the parent keys this component by document id.
-const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
+const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, doc, links, onState, onEdited, onWords, onReady, onRename, focusTitle, closing = false }, ref) {
   const titleRef = useRef<TitleHandle>(null);
   const [held, setHeld] = useState(false); // by `lock`
   const locked = held || closing;
@@ -53,6 +62,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const wordTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cb = useRef({ onState, onEdited, onWords });
   cb.current = { onState, onEdited, onWords };
+  const host = useRef(links);
+  host.current = links;
   const factsRef = useRef<FactsHandle>(null);
   const [removal, setRemoval] = useState<{ n: number; message: string; undo: () => void } | null>(null);
   const removals = useRef(0);
@@ -78,6 +89,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
   const editor = useEditor({
     extensions: [
       ...pulpExtensions(() => itemType.current),
+      PulpLinks(() => host.current),
+      LinkPickerKeys(() => host.current),
       ...(profile ? [ProfileSections.configure({ onSectionMenu: (i, rect) => openMenu.current(i, rect) })] : []),
     ],
     content: parseBody(doc.body),
@@ -128,17 +141,37 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
     },
     commitTitle: () => { titleRef.current?.commit(); factsRef.current?.commitDraft(); },
     renameTitle: (title) => titleRef.current?.rename(title),
-    focus: () => { editor?.commands.focus(); },
+    focus: () => { editor?.view.focus(); editor?.commands.scrollIntoView(); }, // at once: commands.focus() waits a frame, and takes it from a layer opened since
+    focusNow: () => { if (editor && !editor.isDestroyed) editor.view.focus(); }, // with the selection, without scrolling to it
+    select: (place) => {
+      if (!editor) return false;
+      const { view } = editor;
+      const to = findPlace(view.state.doc, place);
+      view.focus(); // first: the text scrolls to its selection only when it has the focus
+      if (to) {
+        const at = to instanceof NodeSelection ? view.nodeDOM(to.from) : view.domAtPos(to.from).node;
+        (at instanceof Element ? at : at?.parentElement)?.scrollIntoView?.({ block: 'center' }); // with some text around it
+        view.dispatch(view.state.tr.setSelection(to).scrollIntoView()); // a long paragraph may still have it out of sight
+      }
+      return !!to;
+    },
     dirty: () => (saver.current?.dirty ?? false) || (factsRef.current?.dirty() ?? false),
     lock: (on) => {
       flushSync(() => { setHeld(on); setMenu(null); }); // now: nothing may take typing until the next redraw
     },
+    // Only from the text: elsewhere its cursor is not what the writer means.
+    link: () => { if (editor?.view.hasFocus() && !openCard(editor.view)) openBox(editor.view); },
+    linksChanged: () => { if (editor) linksChanged(editor.view); },
     locked: () => held, // not `closing`: what is on screen is still the newest text
   }), [editor, held]);
 
   // Before the browser paints, and inside the flushSync of whoever locks.
   useLayoutEffect(() => {
-    if (editor && editor.isEditable === locked) editor.setEditable(!locked);
+    if (!editor || editor.isEditable !== locked) return;
+    editor.setEditable(!locked);
+    if (!locked) return;
+    closeCard(editor.view); // or it would come back, and take the focus, when the lock ends
+    stopLinking(editor.view);
   }, [editor, locked]);
 
   const toBody = () => {
@@ -220,6 +253,8 @@ const Editor = forwardRef<EditorHandle, Props>(function Editor({ project, id, do
         </button>
       )}
       {editor && <FormatBar editor={editor} itemType={itemType.current} />}
+      {editor && !locked && <LinkCard editor={editor} host={links} />}
+      {editor && !locked && <LinkPicker editor={editor} host={links} />}
       {removal && !locked && createPortal(
         <UndoNotice key={removal.n} message={removal.message} onUndo={removal.undo} onClose={() => setRemoval(null)} />,
         sheet.current?.closest('.project-main') ?? document.body, // the bottom of the sheet area, not of the sheet

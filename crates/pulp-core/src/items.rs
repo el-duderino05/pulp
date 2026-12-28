@@ -187,6 +187,7 @@ impl<S: Storage> Project<S> {
             self.drop_dir(&dir, made_dir);
             return Err(e);
         }
+        self.sync_content(std::slice::from_ref(&id));
         Ok(id)
     }
 
@@ -240,6 +241,7 @@ impl<S: Storage> Project<S> {
         let (path, bytes, _) = self.read_verified_bytes(id)?;
         let text = replace_body(item_text(&bytes)?, body)?;
         self.storage.write_atomic(&path, text.as_bytes())?;
+        self.sync_content(std::slice::from_ref(id));
         Ok(())
     }
 
@@ -261,6 +263,7 @@ impl<S: Storage> Project<S> {
         set_profile_facts(&mut item.header, names, fields);
         let text = render_markdown_item(&item);
         self.storage.write_atomic(&path, text.as_bytes())?;
+        self.sync_content(std::slice::from_ref(id));
         Ok(())
     }
 
@@ -289,6 +292,7 @@ impl<S: Storage> Project<S> {
             return Err(e.into());
         }
         self.index.insert(id.clone(), new.clone());
+        self.sync_content(std::slice::from_ref(id));
         Ok(new)
     }
 
@@ -341,6 +345,7 @@ impl<S: Storage> Project<S> {
             self.undo_moves(&moves);
             return Err(e);
         }
+        self.sync_content(&[]);
         Ok(())
     }
 
@@ -402,6 +407,7 @@ impl<S: Storage> Project<S> {
             self.drop_dir(&dest, made_dir);
             return Err(e);
         }
+        self.sync_content(std::slice::from_ref(id));
         Ok(())
     }
 
@@ -616,6 +622,7 @@ impl<S: Storage> Project<S> {
     pub(crate) fn restore(&mut self, (manifest, index): Snapshot) {
         self.manifest = manifest;
         self.index = index;
+        self.sync_content(&[]);
     }
 }
 

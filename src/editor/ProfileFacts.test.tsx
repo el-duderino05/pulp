@@ -236,3 +236,16 @@ it.each([['\\n', '\n'], ['\\r\\n', '\r\n'], ['a lone \\r', '\r'], ['two breaks',
 it('follows the design rules', () => {
   expectDesignRules(setup({ facts: facts({ names: { ...noNames, other: ['Aninhas'] } }) }).container);
 });
+
+it('the key that ends an accent adds no name, moves nowhere and removes no field', () => {
+  setup({ facts: facts({ fields: [{ label: '', value: '' }] }) });
+  fireEvent.change(box('Other names'), { target: { value: 'José' } });
+  fireEvent.keyDown(box('Other names'), { key: 'Enter', keyCode: 229 });
+  expect(box('Other names').value).toBe('José');
+  const label = box(t('profile.fieldLabel'));
+  label.focus();
+  fireEvent.keyDown(label, { key: 'Enter', keyCode: 229 });
+  expect(document.activeElement).toBe(label);
+  fireEvent.keyDown(label, { key: 'Escape', keyCode: 229 });
+  expect(screen.queryAllByRole('textbox', { name: t('profile.fieldLabel') }).length).toBeGreaterThan(0);
+});

@@ -12,6 +12,10 @@ pub struct DeviceConfig {
     pub library_path: Option<PathBuf>,
     pub external_projects: Vec<PathBuf>,
     pub last_opened: BTreeMap<String, String>,
+    /// Whether the side panel is open, by project id.
+    pub panel_open: BTreeMap<String, bool>,
+    /// Item ids by project id, newest first.
+    pub recent_items: BTreeMap<String, Vec<String>>,
 }
 
 impl DeviceConfig {
@@ -64,5 +68,33 @@ mod tests {
 
         std::fs::write(&path, b"not json").unwrap();
         assert_eq!(DeviceConfig::load(&path), DeviceConfig::default());
+    }
+
+    #[test]
+    fn old_files_load_without_the_new_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device.json");
+        let old = r#"{"libraryPath":"/x/Pulp","externalProjects":["/y"],"lastOpened":{"p":"t"}}"#;
+        std::fs::write(&path, old).unwrap();
+        let c = DeviceConfig::load(&path);
+        assert_eq!(c.library_path, Some(PathBuf::from("/x/Pulp")));
+        assert_eq!(c.external_projects, [PathBuf::from("/y")]);
+        assert_eq!(c.last_opened["p"], "t");
+        assert!(c.panel_open.is_empty());
+        assert!(c.recent_items.is_empty());
+    }
+
+    #[test]
+    fn new_keys_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("device.json");
+        let mut c = DeviceConfig::default();
+        c.panel_open.insert("p".into(), true);
+        c.recent_items
+            .insert("p".into(), vec!["b".into(), "a".into()]);
+        c.save(&path).unwrap();
+        assert_eq!(DeviceConfig::load(&path), c);
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(json.contains("\"panelOpen\"") && json.contains("\"recentItems\""));
     }
 }

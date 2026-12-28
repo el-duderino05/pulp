@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { endsAccent } from '../app/platform';
 import { t } from '../i18n/en';
 
 export type TitleHandle = {
@@ -97,7 +98,7 @@ const TitleField = forwardRef<TitleHandle, Props>(function TitleField({ title, o
         }}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
+          if (endsAccent(e.nativeEvent)) return;
           if (e.key === 'Enter') {
             e.preventDefault(); // no newline here, nor in the body that takes focus
             commit();

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { describe, expect, test } from 'vitest';
 import { normalizeDoc, UnsupportedContentError } from './normalize';
-import { doc, p, h, ul, ol, li, tasks, task, t, br, raw } from './test-builders';
+import { doc, p, h, ul, ol, li, tasks, task, t, lk, br, raw } from './test-builders';
 
 const n = normalizeDoc;
 
@@ -49,7 +49,7 @@ describe('normalizeDoc', () => {
   });
   test('unknown node or mark types throw', () => {
     expect(() => n(doc({ type: 'image' }))).toThrow(UnsupportedContentError);
-    expect(() => n(doc(p({ type: 'text', text: 'x', marks: [{ type: 'link' }] } as never)))).toThrow(UnsupportedContentError);
+    expect(() => n(doc(p({ type: 'text', text: 'x', marks: [{ type: 'highlight' }] } as never)))).toThrow(UnsupportedContentError);
   });
   test('text stays NFC after neighbours merge', () => {
     expect(n(doc(p(t('e'), t('́'))))).toEqual(doc(p(t('é'))));
@@ -66,6 +66,24 @@ describe('normalizeDoc', () => {
     expect(n(doc(raw('\n \n\t\n')))).toEqual(doc(p()));
     expect(n(doc(raw('<div>x</div>\n')))).toEqual(doc(raw('<div>x</div>')));
     expect(n(doc(raw('\n\t\n  indented\n\nmore\n \n\n')))).toEqual(doc(raw('  indented\n\nmore')));
+  });
+  test('keeps neighbouring links with different addresses apart', () => {
+    const d = doc(p(lk('a', 'https://e.org/1'), lk('b', 'https://e.org/2')));
+    expect(n(d)).toEqual(d);
+    expect(n(doc(p(lk('a', 'https://e.org/1'), lk('b', 'https://e.org/1'))))).toEqual(doc(p(lk('ab', 'https://e.org/1'))));
+  });
+  test('a link does not cover spaces at its edges', () => {
+    const [u, v] = ['https://e.org/1', 'https://e.org/2'];
+    expect(n(doc(p(t('x'), lk(' a b ', u), t('y'))))).toEqual(doc(p(t('x '), lk('a b', u), t(' y'))));
+    expect(n(doc(p(lk('a ', u), lk(' b', v))))).toEqual(doc(p(lk('a', u), t('  '), lk('b', v))));
+  });
+  test('an address is written the way it is saved', () => {
+    expect(n(doc(p(lk('a', ' https://e.org/a b '))))).toEqual(doc(p(lk('a', 'https://e.org/a%20b'))));
+  });
+  test('a bad address loses the link and keeps the words', () => {
+    for (const mark of [{ type: 'link', attrs: { href: 'file:///x' } }, { type: 'link', attrs: { href: null } }, { type: 'link' }]) {
+      expect(n(doc(p(t('a '), { type: 'text', text: 'b', marks: [mark] } as never)))).toEqual(doc(p(t('a b'))));
+    }
   });
   test('is idempotent', () => {
     const d = doc(p(t(' a ', 'bold'), br(), t('b\nc', 'subscript')), h(1, t('x\ny')));

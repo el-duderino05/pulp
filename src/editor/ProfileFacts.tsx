@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { saveProfileFacts, type ProfileFacts as Facts, type ProfileField, type ProfileNames } from '../app/core';
+import { endsAccent } from '../app/platform';
 import { GripIcon, PlusIcon, XIcon } from '../components/Icons';
 import { t } from '../i18n/en';
 import { Autosaver, type SaveState } from './autosave';
@@ -36,6 +37,34 @@ const blank = (f: ProfileField) => !f.label.trim() && !f.value.trim();
 
 // What the core is sent. It drops wholly blank rows too, so adding or removing one is not an edit.
 const payload = (d: Data) => JSON.stringify({ names: d.names, fields: d.rows.filter((r) => !blank(r)).map(({ label, value }) => ({ label, value })) });
+
+/** Names and fields to read, not to change. */
+export function FactsList({ names, fields }: Pick<Facts, 'names' | 'fields'>) {
+  const shown = PARTS.flatMap(([part, key]) => (names?.[part] ? [{ label: t(key), value: oneLine(names[part]) }] : []));
+  if (!shown.length && !names?.other.length && !fields.length) return null; // an empty list says nothing
+  return (
+    <dl className="facts">
+      {shown.map((r) => (
+        <div key={r.label} className="facts-row">
+          <dt className="facts-label">{r.label}</dt>
+          <dd className="facts-value">{r.value}</dd>
+        </div>
+      ))}
+      {!!names?.other.length && (
+        <div className="facts-row">
+          <dt className="facts-label">{t('profile.other')}</dt>
+          <dd className="facts-value">{names.other.map((o, i) => <span key={i} className="name-tag">{oneLine(o)}</span>)}</dd>
+        </div>
+      )}
+      {fields.map((f, i) => (
+        <div key={i} className="facts-row">
+          <dt className="facts-label">{oneLine(f.label)}</dt>
+          <dd className="facts-value">{oneLine(f.value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props, ref) {
   const { project, id, focusFirstName, locked } = props;
@@ -144,7 +173,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
   };
 
   const rowKey = (e: KeyboardEvent<HTMLDivElement>, row: Row, index: number) => {
-    if (e.nativeEvent.isComposing || locked) return;
+    if (endsAccent(e.nativeEvent) || locked) return;
     const part = (e.target as HTMLElement).dataset.part ?? 'label';
     if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
@@ -169,28 +198,10 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
   };
 
   if (!facts.editable) {
-    const n = data.names;
-    const shown = [
-      ...PARTS.flatMap(([part, key]) => (n?.[part] ? [{ label: t(key), value: oneLine(n[part]) }] : [])),
-      ...(n?.other.length ? [{ label: t('profile.other'), value: null }] : []),
-    ];
     return (
       <div className="profile-facts">
         <p className="note">{t('profile.factsReadOnly')}</p>
-        <dl className="facts">
-          {shown.map((r) => (
-            <div key={r.label} className="facts-row">
-              <dt className="facts-label">{r.label}</dt>
-              <dd className="facts-value">{r.value ?? n!.other.map((o, i) => <span key={i} className="name-tag">{oneLine(o)}</span>)}</dd>
-            </div>
-          ))}
-          {data.rows.map((r) => (
-            <div key={r.key} className="facts-row">
-              <dt className="facts-label">{oneLine(r.label)}</dt>
-              <dd className="facts-value">{oneLine(r.value)}</dd>
-            </div>
-          ))}
-        </dl>
+        <FactsList names={data.names} fields={data.rows} />
       </div>
     );
   }
@@ -229,7 +240,7 @@ const ProfileFacts = forwardRef<FactsHandle, Props>(function ProfileFacts(props,
                 onChange={(e) => typeDraft(e.target.value)}
                 onBlur={commitDraft}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
+                  if (endsAccent(e.nativeEvent)) return;
                   if (e.key === 'Enter') { e.preventDefault(); commitDraft(); }
                   else if (e.key === 'Backspace' && !draft) { e.preventDefault(); names((n) => ({ other: n.other.slice(0, -1) })); }
                 }}

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SnapshotRow } from '../app/core';
 import { formatWhen } from '../app/format';
 import { dialogKeys } from '../components/dialogKeys';
 import { t } from '../i18n/en';
 
-export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string) => void; onCancel: () => void }) {
-  const [name, setName] = useState('');
+export function NameSnapshotDialog({ initial = '', onSave, onCancel }: { initial?: string; onSave: (name: string) => void; onCancel: () => void }) {
+  const [name, setName] = useState(initial);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => input.current?.select(), []); // on opening only: later the caret is the writer's
   const trimmed = name.trim();
   return (
     <div className="scrim" onKeyDown={dialogKeys(onCancel)}>
@@ -16,7 +18,7 @@ export function NameSnapshotDialog({ onSave, onCancel }: { onSave: (name: string
       >
         <h2 id="snapshot-name-label">{t('snapshot.nameLabel')}</h2>
         <input
-          type="text" autoFocus aria-labelledby="snapshot-name-label"
+          type="text" ref={input} autoFocus aria-labelledby="snapshot-name-label"
           placeholder={t('snapshot.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)}
         />
         <div className="actions">

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TreeNode } from '../app/core';
 import Tree from './Tree';
@@ -27,4 +27,13 @@ it('opens a collapsed folder to show a newly selected item', async () => {
   await vi.waitFor(() => expect(screen.queryByRole('treeitem', { name: 'Idea' })).toBeNull());
   rerender(view('Idea'));
   expect(screen.getByRole('treeitem', { name: 'Idea' })).toBeTruthy();
+});
+
+it.each([{ isComposing: true }, { keyCode: 229 }])('the key that ends an accent does not end a rename: %o', (how) => {
+  const onRename = vi.fn();
+  render(<Tree nodes={[leaf('Ana')]} selectedId="Ana" onSelect={vi.fn()} onAction={vi.fn()} renamingId="Ana" onRename={onRename} />);
+  for (const key of ['Enter', 'Escape']) fireEvent.keyDown(screen.getByRole('textbox'), { key, ...how });
+  expect(onRename).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+  expect(onRename).toHaveBeenCalledWith('Ana', 'Ana');
 });

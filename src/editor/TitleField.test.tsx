@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import TitleField from './TitleField';
@@ -117,4 +117,13 @@ it('a long title is one value that can wrap, and pasted line breaks become space
   expect(field().parentElement!.dataset.value).toBe('The long road');
   await user.keyboard(' home{Enter}');
   expect(onCommit.mock.calls).toEqual([['The long road home']]);
+});
+
+it('the key that ends an accent neither commits nor discards the title', () => {
+  const onCommit = ok();
+  render(<TitleField title="Old" onCommit={onCommit} />);
+  fireEvent.change(field(), { target: { value: 'Praça' } });
+  for (const key of ['Enter', 'Escape']) fireEvent.keyDown(field(), { key, keyCode: 229 });
+  expect(field().value).toBe('Praça');
+  expect(onCommit).not.toHaveBeenCalled();
 });

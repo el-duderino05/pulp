@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 pub mod brand;
+pub mod content;
 pub mod filename;
 pub mod header;
 pub mod history;
@@ -10,8 +11,10 @@ pub mod library_trash;
 pub mod manifest;
 pub mod profile;
 pub mod project;
+pub mod reader;
 pub mod reconcile;
 pub mod schema;
+pub mod search;
 pub mod storage;
 pub mod text;
 pub mod trash;

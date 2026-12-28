@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import { useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import {
   deleteTrashEntry, emptyProjectTrash, listProjectTrash, projectTree, restoreTrashEntry,
   type TrashRow, type TreeNode,
@@ -16,7 +16,7 @@ import Tree from '../components/Tree';
 type Pending = { kind: 'one'; row: TrashRow } | { kind: 'all' };
 const noop = () => {};
 
-export default function ProjectTrash({ project, name, onBack }: { project: string; name: string; onBack: () => void }) {
+export default function ProjectTrash({ project, name, banners, onBack }: { project: string; name: string; banners?: ReactNode; onBack: () => void }) {
   const [rows, setRows] = useState<TrashRow[]>([]);
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -82,6 +82,7 @@ export default function ProjectTrash({ project, name, onBack }: { project: strin
             <TrashIcon />{t('trash.emptyButton')}
           </button>
         </div>
+        {banners}
         {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
         {!error && rows.length === 0 && (
           <div className="empty">

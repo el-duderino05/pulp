@@ -282,6 +282,45 @@ describe('checklists', () => {
   });
 });
 
+describe('links', () => {
+  let editor: Editor | undefined;
+  afterEach(() => editor?.destroy());
+  const mount = (content: object | string, editable = true) =>
+    (editor = new Editor({ element: document.body.appendChild(document.createElement('div')), extensions: pulpExtensions(), content, editable }));
+
+  it('pasted HTML keeps web links and drops unsafe ones', () => {
+    const e = mount('');
+    e.view.pasteHTML('<a href="https://e.org">a</a> <a href="file:///x">b</a>', new Event('paste') as ClipboardEvent);
+    expect(serializeBody(normalizeDoc(e.getJSON() as never))).toBe('[a](https://e.org) b\n');
+  });
+
+  it('a pasted address is kept in its saved form', () => {
+    const e = mount('<p><a href=" https://e.org/a b ">a</a></p>');
+    expect(e.getJSON().content?.[0]?.content?.[0]?.marks).toEqual([{ type: 'link', attrs: { href: 'https://e.org/a%20b' } }]);
+  });
+
+  it('typing right after a link is not part of it', () => {
+    const e = mount(parseBody('[a](https://e.org)\n'));
+    e.view.dispatch(e.state.tr.insertText('b', 2));
+    expect(serializeBody(normalizeDoc(e.getJSON() as never))).toBe('[a](https://e.org)b\n');
+  });
+
+  it.each(['click', 'auxclick'])('a link never navigates by itself: %s', (type) => {
+    const e = mount(parseBody('See [H~2~O](https://e.org) b\n'), false);
+    const link = e.view.dom.querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('https://e.org');
+    expect(link.getAttribute('draggable')).toBe('false');
+    const fire = (el: Element) => {
+      const ev = new MouseEvent(type, { bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect(fire(link)).toBe(true);
+    expect(fire(link.querySelector('sub')!)).toBe(true);
+    expect(fire(link.closest('p')!)).toBe(false);
+  });
+});
+
 describe('protected blocks', () => {
   let editor: Editor | undefined;
   afterEach(() => {

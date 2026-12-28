@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
+import { noDialog } from '../app/commands';
+import { onScreen } from '../app/focus';
+import { endsAccent } from '../app/platform';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../app/core';
 import { t } from '../i18n/en';
@@ -25,8 +28,10 @@ export default function Tree(p: {
   onSelect: (id: string) => void;
   onAction: (action: TreeAction, id: string) => void;
   renamingId?: string | null;
+  renamingTitle?: string; // a newer name than the tree's, still on its way
   onRename?: (id: string, title: string | null) => void;
   readOnly?: boolean; // no menu, rename, trash or open; navigation and expand/collapse stay
+  hidden?: boolean; // out of sight: no menu stays open there, to take an Escape
 }) {
   const { nodes, selectedId, onSelect, onAction, renamingId = null, onRename, readOnly = false } = p;
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -40,6 +45,7 @@ export default function Tree(p: {
       if (!n.delete(id)) n.add(id);
       return n;
     });
+  useEffect(() => { if (p.hidden) setMenuId(null); }, [p.hidden]);
   const closeMenu = useCallback(() => {
     setMenuId(null);
     if (menuId) el(menuId)?.focus();
@@ -79,7 +85,11 @@ export default function Tree(p: {
   // After a rename ends, put focus back on the item.
   const wasRenaming = useRef<string | null>(null);
   useEffect(() => {
-    if (wasRenaming.current && !renamingId) el(wasRenaming.current)?.focus();
+    if (wasRenaming.current && !renamingId) {
+      const row = el(wasRenaming.current);
+      // Enter or Escape answer on the row, whatever is open; not when the box was left for something else.
+      if (onScreen(row) && !onScreen(document.activeElement) && noDialog()) row.focus();
+    }
     wasRenaming.current = renamingId;
   });
 
@@ -158,9 +168,9 @@ export default function Tree(p: {
               className={`tree-item${selected ? ' selected' : ''}${missing ? ' missing' : ''}${folder ? ' folder' : ''}`}
               style={{ paddingLeft: 8 + (level - 1) * 28 }}
               onClick={() => {
+                if (!folder && !readOnly) { onAction('open', node.id); return; } // it selects too, unless the click is dropped
                 onSelect(node.id);
                 if (folder) toggle(node.id);
-                else if (!readOnly) onAction('open', node.id);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -172,7 +182,7 @@ export default function Tree(p: {
               {folder && <span aria-hidden="true" className="chev">{collapsed.has(node.id) ? '▸' : '▾'}</span>}
               {missing ? <WarningIcon /> : folder ? <FolderIcon /> : <Icon color={selected ? 'var(--teal)' : 'var(--muted)'} />}
               {renamingId === node.id ? (
-                <RenameInput title={node.title} onDone={(v) => onRename?.(node.id, v)} />
+                <RenameInput title={p.renamingTitle ?? node.title} onDone={(v) => onRename?.(node.id, v)} />
               ) : (
                 missing ? (
                 <span className="tree-title">{t('project.missing')}<span className="tree-why">{t('project.missingWhy')}</span></span>
@@ -214,6 +224,7 @@ function RenameInput({ title, onDone }: { title: string; onDone: (v: string | nu
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (endsAccent(e.nativeEvent)) return;
         if (e.key === 'Enter') finish(e.currentTarget.value);
         if (e.key === 'Escape') finish(null);
       }}

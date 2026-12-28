@@ -3,7 +3,7 @@
 import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MARK_ORDER, type PulpDoc, type PulpMark, type PulpNode } from './model';
+import { PLAIN_MARKS, type PulpDoc, type PulpMark, type PulpNode } from './model';
 import { normalizeDoc } from './normalize';
 import { convertTopBlock, readTopBlocks, runTogether } from './parse';
 import { nextRun, writeBlock } from './serialize';
@@ -28,9 +28,20 @@ const arbChar: fc.Arbitrary<string> = fc.oneof(
 
 const arbText: fc.Arbitrary<string> = fc.array(arbChar, { minLength: 1, maxLength: 8 }).map((cs) => cs.join(''));
 
+const HREFS = [
+  'pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV', 'pulp:01BX5ZZKBKACTAV9WEVGEMMVRZ', 'https://e.org/x_(y)',
+  'https://e.org/a)b', 'https://e.org/?a&copy;', 'https://e.org/Olá~^_*',
+  'https://e.org/`a', 'https://e.org/?q[]=a]b', 'https://e.org/![',
+];
+
+const arbLink: fc.Arbitrary<PulpMark[]> = fc.oneof(
+  { weight: 4, arbitrary: fc.constant<PulpMark[]>([]) },
+  { weight: 1, arbitrary: fc.constantFrom(...HREFS).map((href): PulpMark[] => [{ type: 'link', attrs: { href } }]) },
+);
+
 const arbMarks: fc.Arbitrary<PulpMark[]> = fc
-  .subarray([...MARK_ORDER])
-  .map((names) => names.map((type) => ({ type })));
+  .tuple(fc.subarray([...PLAIN_MARKS]), arbLink)
+  .map(([names, link]) => [...names.map((type) => ({ type })), ...link]);
 
 const arbTextNode: fc.Arbitrary<PulpNode> = fc.tuple(arbText, arbMarks).map(([text, marks]) => {
   const node: PulpNode = { type: 'text', text };
@@ -160,7 +171,7 @@ export const arbDoc: fc.Arbitrary<PulpDoc> = fc.array(arbTopLevel, { maxLength: 
 
 const PREFIXES = ['- ', '* ', '- [ ] ', '- [x] ', '* [ ] ', '- [X] ', '- [ ]', '1. ', '3) ', '> ', '# ', ' ', '    '];
 const FENCES = ['```', '~~~', '---', '***', '|', ': ', '[x]: /u'];
-const INLINE = ['[ ] ', '[x] ', '_x_', '**', '*', '~~', '~', '^', '[a](b)', '[a]{.underline}', '[a]{.mark}', '$', '@k', '\\', '&nbsp;', '&#32;', '<b>'];
+const INLINE = ['[ ] ', '[x] ', '_x_', '**', '*', '~~', '~', '^', '[a](b)', '[a](pulp:01ARZ3NDEKTSV4RRFFQ69G5FAV)', '](https://e.org)', '[a]{.underline}', '[a]{.mark}', '$', '@k', '\\', '&nbsp;', '&#32;', '<b>'];
 
 const arbFragment: fc.Arbitrary<string> = fc.oneof(
   { weight: 2, arbitrary: fc.constantFrom(...FENCES) },

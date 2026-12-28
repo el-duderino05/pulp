@@ -13,6 +13,7 @@ export default function MoveDialog(p: {
   onPick: (folderId: string) => void;
   onCancel: () => void;
 }) {
+  const first = p.folders.findIndex((f) => f.id !== p.currentId); // a disabled button takes no focus
   return (
     <div className="scrim" onKeyDown={dialogKeys(p.onCancel)}>
       <div role="dialog" aria-modal="true" aria-labelledby="move-title" className="dialog sheet">
@@ -20,12 +21,12 @@ export default function MoveDialog(p: {
         <ul className="move-list">
           {p.folders.map((f, i) => (
             <li key={f.id} style={{ paddingLeft: f.depth * 16 }}>
-              <button type="button" className="btn" autoFocus={i === 0} disabled={f.id === p.currentId} onClick={() => p.onPick(f.id)}>{f.title}</button>
+              <button type="button" className="btn" autoFocus={i === first} disabled={f.id === p.currentId} onClick={() => p.onPick(f.id)}>{f.title}</button>
             </li>
           ))}
         </ul>
         <div className="actions">
-          <button type="button" className="btn" onClick={p.onCancel}>{t('common.cancel')}</button>
+          <button type="button" className="btn" autoFocus={first < 0} onClick={p.onCancel}>{t('common.cancel')}</button>
         </div>
       </div>
     </div>

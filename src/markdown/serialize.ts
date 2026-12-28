@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import MarkdownIt, { type Token } from 'markdown-it';
-import { MARK_ORDER, type PulpDoc, type PulpMarkName, type PulpNode } from './model';
+import { writeHref } from './href';
+import { sameMark, type PlainMarkName, type PulpDoc, type PulpMark, type PulpNode } from './model';
 import { normalizeDoc } from './normalize';
 
 /** Finds where blocks start and end, as Pulp's reader does; the text inside them doesn't matter here. */
@@ -19,14 +20,14 @@ type Family = 'star' | 'under' | 'tilde';
 type Delim = { kind: 'delim'; text: string; family: Family; opens: boolean; partner?: Delim; swapped?: boolean };
 type Piece = { kind: 'lit'; ch: string; ent: boolean } | { kind: 'fixed'; text: string } | Delim;
 
-const OPEN: Record<PulpMarkName, string> = {
+const OPEN: Record<PlainMarkName, string> = {
   bold: '**', italic: '*', strike: '~~', underline: '[', smallCaps: '[', subscript: '~', superscript: '^',
 };
-const CLOSE: Record<PulpMarkName, string> = {
+const CLOSE: Record<PlainMarkName, string> = {
   bold: '**', italic: '*', strike: '~~', underline: ']{.underline}', smallCaps: ']{.smallcaps}',
   subscript: '~', superscript: '^',
 };
-const FAMILY: Partial<Record<PulpMarkName, Family>> = { bold: 'star', italic: 'star', strike: 'tilde' };
+const FAMILY: Partial<Record<PlainMarkName, Family>> = { bold: 'star', italic: 'star', strike: 'tilde' };
 
 /** §5(a): always backslash-escaped. */
 const ALWAYS_ESCAPED = new Set('\\`*_[]{}<>~^$@|&#');
@@ -35,9 +36,10 @@ const LINE_START_ESCAPED = new Set('-+=:');
 
 const entity = (ch: string): string => `&#${ch.codePointAt(0)};`;
 
-function delimPiece(mark: PulpMarkName, opens: boolean): Piece {
-  const text = opens ? OPEN[mark] : CLOSE[mark];
-  const family = FAMILY[mark];
+function delimPiece(mark: PulpMark, opens: boolean): Piece {
+  if (mark.type === 'link') return { kind: 'fixed', text: opens ? '[' : `](${writeHref(mark.attrs.href)})` };
+  const text = opens ? OPEN[mark.type] : CLOSE[mark.type];
+  const family = FAMILY[mark.type];
   return family ? { kind: 'delim', text, family, opens } : { kind: 'fixed', text };
 }
 
@@ -52,10 +54,33 @@ interface Line {
   hardBreak: boolean;
 }
 
-/** Walks the inline children with a stack of open marks (MARK_ORDER nesting). */
+const linkOf = (n: PulpNode | undefined): PulpMark | undefined => n?.marks?.find((m) => m.type === 'link');
+
+/**
+ * §4: each child's marks, outermost first. That is MARK_ORDER, except that a mark on only part of a
+ * link goes inside it: no fixed order can write both `**a [b](u) c**` and `[a **b** c](u)`.
+ */
+function nesting(children: PulpNode[]): PulpMark[][] {
+  const out = children.map((n) => n.marks ?? []);
+  for (let start = 0, end; start < children.length; start = end) {
+    end = start + 1;
+    const link = linkOf(children[start]);
+    if (!link) continue;
+    while (sameMark(linkOf(children[end]), link)) end++;
+    const run = out.slice(start, end);
+    const outside = (m: PulpMark): boolean =>
+      m.type !== 'link' && m.type !== 'subscript' && m.type !== 'superscript' && run.every((marks) => marks.some((x) => x.type === m.type));
+    run.forEach((marks, i) => {
+      out[start + i] = [...marks.filter(outside), link, ...marks.filter((m) => m.type !== 'link' && !outside(m))];
+    });
+  }
+  return out;
+}
+
+/** Walks the inline children with a stack of open marks. */
 function inlinePieces(children: PulpNode[]): Line[] {
   const lines: Line[] = [{ pieces: [], hardBreak: false }];
-  const stack: PulpMarkName[] = [];
+  const stack: PulpMark[] = [];
   const openers: Piece[] = [];
   let cur = lines[0].pieces;
   const closeWhile = (cond: () => boolean): void => {
@@ -66,30 +91,27 @@ function inlinePieces(children: PulpNode[]): Line[] {
       cur.push(closer);
     }
   };
-  for (const child of children) {
+  const nested = nesting(children);
+  children.forEach((child, i) => {
     if (child.type === 'hardBreak') {
       closeWhile(() => true);
       lines[lines.length - 1].hardBreak = true;
       lines.push({ pieces: [], hardBreak: false });
       cur = lines[lines.length - 1].pieces;
-      continue;
+      return;
     }
-    const marks = new Set((child.marks ?? []).map((m) => m.type));
-    // Close until every open mark is kept and nothing to open sorts before the top (§4 nesting).
-    const rank = (m: PulpMarkName): number => MARK_ORDER.indexOf(m);
-    closeWhile(() => {
-      const top = stack[stack.length - 1];
-      return !stack.every((m) => marks.has(m)) || [...marks].some((m) => !stack.includes(m) && rank(m) < rank(top));
-    });
-    for (const m of MARK_ORDER) {
-      if (marks.has(m) && !stack.includes(m)) {
-        const opener = delimPiece(m, true);
-        stack.push(m);
-        openers.push(opener);
-        cur.push(opener);
-      }
+    const marks = nested[i];
+    // Close until the open marks are the outermost of the ones needed, then open the rest.
+    closeWhile(() => !stack.every((m, depth) => sameMark(m, marks[depth])));
+    for (const m of marks.slice(stack.length)) {
+      // §5(f): `![` would start an image.
+      if (m.type === 'link' && isLit(cur[cur.length - 1], (ch) => ch === '!')) cur[cur.length - 1] = { kind: 'fixed', text: '\\!' };
+      const opener = delimPiece(m, true);
+      stack.push(m);
+      openers.push(opener);
+      cur.push(opener);
     }
-    const subSup = marks.has('subscript') || marks.has('superscript');
+    const subSup = marks.some((m) => m.type === 'subscript' || m.type === 'superscript');
     for (const ch of child.text ?? '') {
       if (subSup) {
         // §5(d): every ASCII punctuation character is escaped, nothing else.
@@ -100,7 +122,7 @@ function inlinePieces(children: PulpNode[]): Line[] {
         cur.push({ kind: 'lit', ch, ent: false });
       }
     }
-  }
+  });
   closeWhile(() => true);
   return lines;
 }

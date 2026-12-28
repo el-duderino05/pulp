@@ -6,7 +6,8 @@ import { pulpSpans } from './spans';
 import { checkDoc } from './schema';
 import { normalizeDoc } from './normalize';
 import { nextRun, writeBlock } from './serialize';
-import type { PulpDoc, PulpMarkName, PulpNode } from './model';
+import { cleanHref } from './href';
+import type { PlainMarkName, PulpDoc, PulpMark, PulpMarkName, PulpNode } from './model';
 
 const TASK_MARKER = /^\[([ x])\] (?=.)/;
 
@@ -40,6 +41,14 @@ const md = new MarkdownIt({ html: true, linkify: false, typographer: false })
   .use(sup)
   .use(pulpSpans)
   .use(taskLists);
+
+// markdown-it would rewrite `Olá` as `Ol%C3%A1`, and the paragraph would no longer match its source.
+md.normalizeLink = (url) => url;
+
+// markdown-it refuses a link holding anything in brackets, so also `[[a]{.underline} b](u)`, which CommonMark
+// and Pandoc read. Accept them all: `convertInline` refuses a link inside a link.
+const { parseLinkLabel } = md.helpers;
+md.helpers = { ...md.helpers, parseLinkLabel: (state, start) => parseLinkLabel(state, start) };
 
 /** Thrown while converting a block that holds something Pulp cannot edit. */
 class Unsupported extends Error {}
@@ -89,7 +98,7 @@ export function sourceSlice(lines: readonly string[], map: [number, number]): st
   return slice.join('\n');
 }
 
-const MARK_TOKENS = new Map<string, PulpMarkName>([
+const MARK_TOKENS = new Map<string, PlainMarkName>([
   ['strong', 'bold'],
   ['em', 'italic'],
   ['s', 'strike'],
@@ -97,22 +106,27 @@ const MARK_TOKENS = new Map<string, PulpMarkName>([
   ['sup', 'superscript'],
 ]);
 
-const SPAN_CLASSES = new Map<string, PulpMarkName>([
+const SPAN_CLASSES = new Map<string, PlainMarkName>([
   ['underline', 'underline'],
   ['smallcaps', 'smallCaps'],
 ]);
 
 /** The mark of an opening token. Mapped by token type, never by markup (`*` and `_` alike). */
-function markOf(tok: Token, base: string): PulpMarkName {
-  const mark = base === 'span' ? SPAN_CLASSES.get(String(tok.attrGet('class') ?? '')) : MARK_TOKENS.get(base);
-  if (!mark) throw new Unsupported(tok.type);
-  return mark;
+function markOf(tok: Token, base: string): PulpMark {
+  if (base === 'link') {
+    const href = String(tok.attrGet('href') ?? '');
+    if (tok.attrGet('title') !== null || cleanHref(href) !== href) throw new Unsupported('link');
+    return { type: 'link', attrs: { href } };
+  }
+  const type = base === 'span' ? SPAN_CLASSES.get(String(tok.attrGet('class') ?? '')) : MARK_TOKENS.get(base);
+  if (!type) throw new Unsupported(tok.type);
+  return { type };
 }
 
 /** Converts an `inline` token's children. Marks are a set; `normalizeDoc` fixes their order. */
 function convertInline(children: readonly Token[]): PulpNode[] {
-  const open = new Map<PulpMarkName, number>();
-  const stack: { base: string; mark: PulpMarkName }[] = [];
+  const open = new Map<PulpMarkName, { mark: PulpMark; count: number }>();
+  const stack: { base: string; type: PulpMarkName }[] = [];
   const out: PulpNode[] = [];
   for (const tok of children) {
     switch (tok.type) {
@@ -120,7 +134,7 @@ function convertInline(children: readonly Token[]): PulpNode[] {
       case 'text_special': {
         if (tok.content === '') break;
         const node: PulpNode = { type: 'text', text: tok.content };
-        const marks = [...open.keys()].map((type) => ({ type }));
+        const marks = [...open.values()].map((o) => o.mark);
         if (marks.length > 0) node.marks = marks;
         out.push(node);
         break;
@@ -132,18 +146,20 @@ function convertInline(children: readonly Token[]): PulpNode[] {
         if (tok.nesting === 1) {
           const base = tok.type.replace(/_open$/, '');
           const mark = markOf(tok, base);
-          stack.push({ base, mark });
-          open.set(mark, (open.get(mark) ?? 0) + 1);
+          const count = (open.get(mark.type)?.count ?? 0) + 1;
+          if (mark.type === 'link' && count > 1) throw new Unsupported('link inside a link');
+          stack.push({ base, type: mark.type });
+          open.set(mark.type, { mark, count });
         } else if (tok.nesting === -1) {
           // A close token carries no class: it closes the latest open token of its type.
           const base = tok.type.replace(/_close$/, '');
           let at = stack.length - 1;
           while (at >= 0 && stack[at].base !== base) at--;
           if (at < 0) throw new Unsupported(tok.type);
-          const mark = stack.splice(at, 1)[0].mark;
-          const n = (open.get(mark) ?? 0) - 1;
-          if (n > 0) open.set(mark, n);
-          else open.delete(mark);
+          const { type } = stack.splice(at, 1)[0];
+          const now = open.get(type)!;
+          if (now.count > 1) open.set(type, { ...now, count: now.count - 1 });
+          else open.delete(type);
         } else {
           // softbreak, code_inline, html_inline, image and anything else.
           throw new Unsupported(tok.type);
@@ -360,6 +376,24 @@ function exactOrRaw(items: Piece[]): void {
 /** The top-level blocks of `src`, read with Pulp's parser. */
 export function readTopBlocks(src: string): TopBlock[] {
   return topLevelBlocks(md.parse(src, {}));
+}
+
+/** An inline token's words as the index has them (reader.rs): a line break in the file is a space. */
+function inlineText(tokens: readonly Token[]): string {
+  return tokens.map((tok) => {
+    if (tok.type === 'softbreak') return ' ';
+    if (tok.type === 'hardbreak') return '\n';
+    return tok.type === 'image' ? inlineText(tok.children ?? []) : tok.content;
+  }).join('');
+}
+
+/** The text of each block in a raw block's Markdown, as the index has it: paragraphs, headings, table cells, code and HTML. */
+export function rawBlockTexts(markdown: string): string[] {
+  // With the line break that ends it in the file: HTML keeps it in its text.
+  return md.parse(`${prepareSource(markdown)}\n`, {}).flatMap((tok) => {
+    if (tok.type === 'inline') return [inlineText(tok.children ?? [])];
+    return ['fence', 'code_block', 'html_block'].includes(tok.type) ? [tok.content] : [];
+  });
 }
 
 /** Whether `a` and `b`, written with one blank line between, are read as one top-level block. */

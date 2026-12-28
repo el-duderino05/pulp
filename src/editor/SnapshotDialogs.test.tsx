@@ -76,3 +76,14 @@ it('both dialogs follow the design rules', () => {
   const b = render(<SnapshotList rows={rows} onRestore={vi.fn()} onClose={vi.fn()} />);
   expectDesignRules(b.container);
 });
+
+it('a kept name is selected when the dialog opens, and not again when its box is gone back to', () => {
+  render(<NameSnapshotDialog initial="Before" onSave={vi.fn()} onCancel={vi.fn()} />);
+  const input = screen.getByRole('textbox') as HTMLInputElement;
+  expect(document.activeElement).toBe(input);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([0, 6]);
+  input.setSelectionRange(6, 6);
+  screen.getByRole('button', { name: t('common.cancel') }).focus();
+  input.focus();
+  expect([input.selectionStart, input.selectionEnd]).toEqual([6, 6]);
+});
